@@ -84,13 +84,12 @@ HexaDocs follows **Hexagonal Architecture (Ports and Adapters)** combined with *
 
 The architecture separates business logic from infrastructure concerns, allowing external technologies to be replaced without modifying the core application logic.
 
-| Layer | Responsibility |
+| Package | Responsibility |
 |---|---|
-| Domain | Business models, domain rules, and repository abstractions |
-| Application | Use cases, application services, and orchestration |
-| Ports | Contracts between application logic and external components |
-| Adapters | AI integration, persistence, messaging, document extraction, and storage |
-| Infrastructure | Technical configuration and supporting infrastructure |
+| `domain` | Domain models, aggregates, value objects, business rules, and repository abstractions |
+| `application` | Use cases, application services, ports, and business workflow orchestration |
+| `adapter` | Inbound and outbound implementations connecting the application core to external technologies |
+| `infrastructure` | Shared abstractions, reusable building blocks, and cross-cutting technical foundations |
 
 External technologies such as Ollama, PostgreSQL, RabbitMQ, and Tesseract are integrated through adapters.
 
