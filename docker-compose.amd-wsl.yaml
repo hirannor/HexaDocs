@@ -1,0 +1,40 @@
+services:
+  ollama:
+    image: ollama/ollama:rocm
+    user: root
+    devices:
+      - /dev/dxg:/dev/dxg
+    volumes:
+      - /usr/lib/wsl/lib:/usr/lib/wsl/lib:ro
+    environment:
+      HSA_ENABLE_DXG_DETECTION: "1"
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib:/opt/rocm/lib
+      OLLAMA_VULKAN: "0"
+      OLLAMA_DEBUG: "1"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -f /opt/rocm/lib/librocdxg.so ]; then
+          echo 'Installing AMD ROCDXG runtime...'
+
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+
+          curl -fsSL \
+            https://github.com/ROCm/librocdxg/releases/download/v1.2.1/rocdxg-roct_1.2.1_amd64.deb \
+            -o /tmp/rocdxg.deb
+
+          apt-get install -y /tmp/rocdxg.deb
+          rm -f /tmp/rocdxg.deb
+          rm -rf /var/lib/apt/lists/*
+        fi
+
+        ln -sfn /opt/rocm/lib/librocdxg.so /usr/lib/librocdxg.so
+        mkdir -p /usr/share/rocdxg
+        ln -sfn /opt/rocm/share/rocdxg/dids.conf /usr/share/rocdxg/dids.conf
+
+        ldconfig
+
+        echo 'Starting Ollama...'
+        exec /bin/ollama serve

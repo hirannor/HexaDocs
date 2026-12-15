@@ -1,7 +1,9 @@
-Conversation history:
+<conversation_history>
 %s
+</conversation_history>
 
-Latest user question:
+<question>
 %s
+</question>
 
-Return ONLY the search query.
+Standalone question:

@@ -33,9 +33,12 @@ class ChatService implements QuestionAsking {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ChatService.class);
 
+    private static final String DOCUMENT_ID_METADATA_KEY = "documentId";
+    private static final String PAGE_NUMBER_METADATA_KEY = "pageNumber";
     private static final String CHUNK_ORDER_METADATA_KEY = "chunkOrder";
 
     private static final String UNKNOWN_ANSWER = "I don't know based on the provided documents.";
+    private static final String NO_RELEVANT_INFORMATION = "NO_RELEVANT_INFORMATION";
 
     private static final int MAX_QUERY_REWRITER_HISTORY_MESSAGES = 6;
 
@@ -49,19 +52,17 @@ class ChatService implements QuestionAsking {
     private final ChatPromptFactory promptFactory;
     private final ContextBuilder context;
     private final ConversationMemory conversationMemory;
-    private final ConversationHistoryFormatter historyFormatter;
 
     ChatService(final ConversationRepository conversationRepository,
-            final KnowledgeStore knowledgeStore,
-            final DocumentContentReader documentContentReader,
-            final LlmClient llm,
-            final QueryClassifier queryClassifier,
-            final QueryRewriter queryRewriter,
-            final MessagePublisher messages,
-            final ChatPromptFactory promptFactory,
-            final ContextBuilder context,
-            final ConversationMemory conversationMemory,
-            final ConversationHistoryFormatter historyFormatter) {
+                final KnowledgeStore knowledgeStore,
+                final DocumentContentReader documentContentReader,
+                final LlmClient llm,
+                final QueryClassifier queryClassifier,
+                final QueryRewriter queryRewriter,
+                final MessagePublisher messages,
+                final ChatPromptFactory promptFactory,
+                final ContextBuilder context,
+                final ConversationMemory conversationMemory) {
         this.conversationRepository = conversationRepository;
         this.knowledgeStore = knowledgeStore;
         this.documentContentReader = documentContentReader;
@@ -72,67 +73,68 @@ class ChatService implements QuestionAsking {
         this.promptFactory = promptFactory;
         this.context = context;
         this.conversationMemory = conversationMemory;
-        this.historyFormatter = historyFormatter;
     }
 
     @Override
     public Answer ask(final AskQuestion command) {
         final Conversation conversation = conversationRepository.findById(command.conversationId())
-                .orElseThrow(() -> new ConversationNotFound(
-                        "Conversation not found with id: " + command.conversationId()
-                                .asText()));
+                .orElseThrow(() -> new ConversationNotFound("Conversation not found with id: " + command.conversationId().asText()));
+
         final KnowledgeBaseId knowledgeBaseId = conversation.knowledgeBaseId();
-
-        final String conversationId = command.conversationId()
-                .asText();
-
+        final String conversationId = command.conversationId().asText();
         final String question = command.question();
 
-        LOGGER.info("Received question | conversationId={} | knowledgeBaseId={} | questionLength={}", conversationId,
-                knowledgeBaseId.asText(), question.length());
+        LOGGER.info("Received question | conversationId={} | knowledgeBaseId={} | questionLength={}", conversationId, knowledgeBaseId.asText(), question.length());
 
         final List<ConversationMessage> conversationHistory = conversationMemory.get(conversationId);
+        final QueryType originalQueryType = queryClassifier.classify(question);
 
-        final String history = historyFormatter.format(conversationHistory);
+        final String rewrittenQuery = originalQueryType == QueryType.DOCUMENT_WIDE
+                ? question
+                : rewriteQuestion(question, conversationHistory);
 
-        final QueryType queryType = queryClassifier.classify(question);
+        final QueryType queryType = originalQueryType == QueryType.DOCUMENT_WIDE || question.equals(rewrittenQuery)
+                ? originalQueryType
+                : queryClassifier.classify(rewrittenQuery);
 
-        LOGGER.info("Question classified | queryType={} | conversationId={} | knowledgeBaseId={}", queryType,
-                conversationId, knowledgeBaseId.asText());
+        LOGGER.info("Question classified | queryType={} | conversationId={} | knowledgeBaseId={}", queryType, conversationId, knowledgeBaseId.asText());
 
         final Answer answer = switch (queryType) {
-            case SPECIFIC -> answerSpecificQuestion(command, knowledgeBaseId, conversationHistory, history);
-
-            case DOCUMENT_WIDE -> answerDocumentWideQuestion(command, knowledgeBaseId, history);
+            case SPECIFIC -> answerSpecificQuestion(knowledgeBaseId, rewrittenQuery);
+            case DOCUMENT_WIDE -> answerDocumentWideQuestion(knowledgeBaseId, rewrittenQuery);
         };
 
-        conversationMemory.add(conversationId,
-                List.of(ConversationMessage.user(question), ConversationMessage.assistant(answer.content())));
+        conversationMemory.add(conversationId, List.of(ConversationMessage.user(question), ConversationMessage.assistant(answer.content())));
 
         messages.publish(AnswerGenerated.record(answer));
 
-        LOGGER.info("Question answered | conversationId={} | knowledgeBaseId={} | answerLength={}", conversationId,
-                knowledgeBaseId.asText(), answer.content()
-                        .length());
+        LOGGER.info("Question answered | conversationId={} | knowledgeBaseId={} | answerLength={}", conversationId, knowledgeBaseId.asText(), answer.content().length());
 
         return answer;
     }
 
-    private Answer answerSpecificQuestion(final AskQuestion command,
-            final KnowledgeBaseId knowledgeBaseId,
-            final List<ConversationMessage> conversationHistory,
-            final String history) {
+    private String rewriteQuestion(final String question, final List<ConversationMessage> conversationHistory) {
+        if (conversationHistory.isEmpty()) {
+            return question;
+        }
+
         final List<ConversationMessage> rewriterHistory = limitHistory(conversationHistory);
+        final String rewrittenQuery = queryRewriter.rewrite(question, rewriterHistory);
 
-        final String rewrittenQuery = queryRewriter.rewrite(command.question(), rewriterHistory);
+        if (rewrittenQuery == null || rewrittenQuery.isBlank()) {
+            LOGGER.debug("Query rewriting returned empty result, using original question");
+            return question;
+        }
 
-        LOGGER.debug("Query rewritten | original={} | rewritten={}", command.question(), rewrittenQuery);
+        LOGGER.debug("Query rewritten | originalLength={} | rewrittenLength={}", question.length(), rewrittenQuery.length());
 
-        final List<VectorSearchResult> results = knowledgeStore.search(
-                new VectorQuery(rewrittenQuery, knowledgeBaseId));
+        return rewrittenQuery;
+    }
 
-        LOGGER.debug("Specific question retrieval | rewrittenQuery={} | resultCount={}", rewrittenQuery,
-                results.size());
+    private Answer answerSpecificQuestion(final KnowledgeBaseId knowledgeBaseId, final String question) {
+        final List<VectorSearchResult> results = knowledgeStore.search(new VectorQuery(question, knowledgeBaseId));
+
+        LOGGER.debug("Specific question retrieval | resultCount={}", results.size());
 
         if (results.isEmpty()) {
             return createFallbackAnswer();
@@ -144,16 +146,13 @@ class ChatService implements QuestionAsking {
             return createFallbackAnswer();
         }
 
-        return Answer.of(llm.generate(promptFactory.system(),
-                promptFactory.specificQuestion(command.question(), history, builtContext)));
+        return Answer.of(llm.generate(promptFactory.system(), promptFactory.specificQuestion(question, builtContext)));
     }
 
-    private Answer answerDocumentWideQuestion(final AskQuestion command,
-            final KnowledgeBaseId knowledgeBaseId,
-            final String history) {
+    private Answer answerDocumentWideQuestion(final KnowledgeBaseId knowledgeBaseId, final String question) {
         final List<DocumentChunk> chunks = documentContentReader.readAll(knowledgeBaseId)
                 .stream()
-                .sorted(Comparator.comparingInt(this::extractChunkOrder))
+                .sorted(Comparator.comparing(this::extractDocumentId).thenComparingInt(this::extractPageNumber).thenComparingInt(this::extractChunkOrder))
                 .toList();
 
         LOGGER.debug("Document-wide processing | chunkCount={}", chunks.size());
@@ -166,8 +165,18 @@ class ChatService implements QuestionAsking {
 
         LOGGER.debug("Document-wide processing | windowCount={}", windows.size());
 
-        final List<String> analyses = windows.parallelStream()
-                .map(window -> analyzeDocumentWindow(command.question(), window))
+        if (windows.isEmpty()) {
+            return createFallbackAnswer();
+        }
+
+        if (windows.size() == 1) {
+            LOGGER.debug("Document-wide processing | using single-window optimization");
+
+            return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, windows)));
+        }
+
+        final List<String> analyses = windows.stream()
+                .map(window -> analyzeDocumentWindow(question, window))
                 .filter(this::isRelevantAnalysis)
                 .toList();
 
@@ -177,8 +186,7 @@ class ChatService implements QuestionAsking {
             return createFallbackAnswer();
         }
 
-        return Answer.of(llm.generate(promptFactory.system(),
-                promptFactory.documentWide(command.question(), history, analyses)));
+        return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, analyses)));
     }
 
     private String analyzeDocumentWindow(final String question, final String context) {
@@ -198,16 +206,39 @@ class ChatService implements QuestionAsking {
             return false;
         }
 
-        return !analysis.trim()
-                .toUpperCase()
-                .contains("NO_RELEVANT_INFORMATION");
+        return !NO_RELEVANT_INFORMATION.equalsIgnoreCase(analysis.trim());
+    }
+
+    private String extractDocumentId(final ContextChunk chunk) {
+        final Object value = chunk.metadata().get(DOCUMENT_ID_METADATA_KEY);
+
+        return value != null ? value.toString() : "";
+    }
+
+    private int extractPageNumber(final ContextChunk chunk) {
+        return extractNumericMetadata(chunk, PAGE_NUMBER_METADATA_KEY);
     }
 
     private int extractChunkOrder(final ContextChunk chunk) {
-        final Object value = chunk.metadata()
-                .get(CHUNK_ORDER_METADATA_KEY);
+        return extractNumericMetadata(chunk, CHUNK_ORDER_METADATA_KEY);
+    }
 
-        return value instanceof Number number ? number.intValue() : Integer.MAX_VALUE;
+    private int extractNumericMetadata(final ContextChunk chunk, final String key) {
+        final Object value = chunk.metadata().get(key);
+
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text);
+            } catch (final NumberFormatException e) {
+                return Integer.MAX_VALUE;
+            }
+        }
+
+        return Integer.MAX_VALUE;
     }
 
     private Answer createFallbackAnswer() {

@@ -1,37 +1,40 @@
 # ===== BUILD STAGE =====
-FROM maven:3.9.6-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-25-noble AS build
+
 WORKDIR /app
 
+# Cache Maven dependencies
 COPY pom.xml .
+RUN mvn -B dependency:go-offline
+
+# Build application
 COPY src ./src
-RUN mvn clean package -DskipTests
+RUN mvn -B clean package -DskipTests
 
 
-# ===== RUNTIME =====
-FROM eclipse-temurin:21-jdk-jammy
+# ===== RUNTIME STAGE =====
+FROM eclipse-temurin:25-jre-noble
 
-RUN apt-get update && apt-get install -y \
+# Install Tesseract OCR and native libraries
+RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
     tesseract-ocr-hun \
     libtesseract-dev \
     libleptonica-dev \
-    pkg-config \
     && rm -rf /var/lib/apt/lists/*
-
-# IMPORTANT: force consistent native linking
-RUN ln -sf /usr/lib/x86_64-linux-gnu/liblept.so.5 /usr/lib/liblept.so.5 || true
 
 WORKDIR /app
 
+# Copy executable Spring Boot JAR
 COPY --from=build /app/target/*.jar app.jar
 
-# Tessdata path (correct one for Ubuntu tesseract 4.x)
-ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/4.00/tessdata
+# Tesseract 5 language data
+ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 
-# IMPORTANT: avoid JVM native caching issues
-ENV LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:/usr/lib
+# Create application directories
+RUN mkdir -p /storage/documents /app/logs
 
 EXPOSE 8080
 
-ENTRYPOINT ["java","-jar","app.jar"]
+ENTRYPOINT ["java", "-jar", "app.jar"]

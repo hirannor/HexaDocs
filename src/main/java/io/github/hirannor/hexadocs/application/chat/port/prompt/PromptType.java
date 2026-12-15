@@ -28,5 +28,7 @@ public enum PromptType {
     /**
      * Instructs the language model on how to reformulate multi-turn user queries for optimal vector retrieval.
      */
-    QUERY_REWRITER_SYSTEM
+    QUERY_REWRITER_SYSTEM,
+
+    SPECIFIC_QUESTION
 }

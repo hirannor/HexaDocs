@@ -2,9 +2,10 @@
 <databaseChangeLog
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
-        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd"
+        logicalFilePath="adapter/persistence/ddl/create-ingestion-jobs-1.0.0.xml">
 
-    <changeSet id="003-create-ingestion-jobs" author="hirannor">
+<changeSet id="003-create-ingestion-jobs" author="hirannor">
         <createTable tableName="HEX_INGESTION_JOBS">
 
             <column name="ID" type="BIGINT">

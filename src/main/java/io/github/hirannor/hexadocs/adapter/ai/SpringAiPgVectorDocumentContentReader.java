@@ -1,13 +1,14 @@
+
 package io.github.hirannor.hexadocs.adapter.ai;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hirannor.hexadocs.application.document.port.storage.content.DocumentChunk;
 import io.github.hirannor.hexadocs.application.document.port.storage.content.DocumentContentReader;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -25,7 +26,9 @@ class SpringAiPgVectorDocumentContentReader implements DocumentContentReader {
 
     private final ObjectMapper objectMapper;
 
-    SpringAiPgVectorDocumentContentReader(final JdbcTemplate jdbcTemplate, final ObjectMapper objectMapper) {
+    SpringAiPgVectorDocumentContentReader(
+            final JdbcTemplate jdbcTemplate,
+            final ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
     }
@@ -37,21 +40,26 @@ class SpringAiPgVectorDocumentContentReader implements DocumentContentReader {
                 FROM vector_store
                 WHERE metadata ->> ? = ?
                 ORDER BY (metadata ->> ?)::integer
-                """, this::mapRow, KNOWLEDGE_BASE_ID_METADATA_KEY, knowledgeBaseId.asText(), CHUNK_ORDER_METADATA_KEY);
+                """, this::mapRow,
+                KNOWLEDGE_BASE_ID_METADATA_KEY,
+                knowledgeBaseId.asText(),
+                CHUNK_ORDER_METADATA_KEY);
     }
 
-    private DocumentChunk mapRow(final ResultSet resultSet, final int rowNumber) throws SQLException {
-        return new DocumentChunk(resultSet.getString("id"), resultSet.getString("content"),
-                parseMetadata(resultSet.getObject("metadata")));
+    private DocumentChunk mapRow(
+            final ResultSet resultSet,
+            final int rowNumber) throws SQLException {
+
+        return new DocumentChunk(
+                resultSet.getString("id"),
+                resultSet.getString("content"),
+                parseMetadata(resultSet.getString("metadata")));
     }
 
-    private Map<String, Object> parseMetadata(final Object metadata) throws SQLException {
-        final String json = metadata.toString();
-
+    private Map<String, Object> parseMetadata(final String metadata) throws SQLException {
         try {
-            return objectMapper.readValue(json, new TypeReference<>() {
-            });
-        } catch (JsonProcessingException exception) {
+            return objectMapper.readValue(metadata, new TypeReference<>() {});
+        } catch (JacksonException exception) {
             throw new SQLException("Failed to parse vector document metadata", exception);
         }
     }

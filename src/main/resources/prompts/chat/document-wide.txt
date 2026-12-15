@@ -1,35 +1,31 @@
-Answer the question using the document analysis results below.
+<task>
+Answer the question comprehensively using the provided document evidence.
 
-Combine information from relevant analyses.
+The evidence may contain original document content or intermediate document analyses.
 
-Rules:
+Requirements:
+- Preserve the full scope of the question.
+- Consider all provided evidence before answering.
+- Cover all major topics relevant to the question.
+- Combine complementary information and remove unnecessary repetition.
+- Preserve important facts, conditions, exceptions, and limitations.
+- Include only claims supported by the evidence.
+- Organize the answer into clear sections when appropriate.
+- Cite each factual claim or group of related claims using the format [Source N].
+- Use only source identifiers present in the evidence.
+- If the evidence is incomplete, identify the relevant limitations.
 
-- Use only information contained in the analyses.
-- Do not add information from your own knowledge.
-- Do not guess.
-- If the information is insufficient, say that you do not know based on the provided documents.
+If the evidence contains no information that answers the question, respond exactly:
 
-Consider previous conversation context when answering.
+I don't know based on the provided documents.
 
+Return only the final answer.
 </task>
 
-
-<conversation_history>
-
+<evidence>
 %s
-
-</conversation_history>
-
-
-<analyses>
-
-%s
-
-</analyses>
-
+</evidence>
 
 <question>
-
 %s
-
 </question>

@@ -1,30 +1,30 @@
+<task>
+Extract information from the provided document section that is relevant to the question.
 
-Analyze this document section against the question.
+Requirements:
+- Include all relevant evidence, including partial information that may be useful when combined with other sections.
+- Use only information contained in the provided section.
+- Preserve exact names, identifiers, numbers, dates, units, and terminology.
+- Preserve relevant conditions, exceptions, restrictions, and qualifications.
+- Preserve conflicting information when present.
+- Associate each extracted fact or group of related facts with its source identifier using the format [Source N].
+- Use only source identifiers present in the provided section.
+- For broad questions, cover all relevant topics in the section.
+- Be concise without omitting relevant evidence.
 
-Extract only facts explicitly supported by this section.
+Do not produce a final answer to the user.
 
-Do not use external knowledge.
-Do not infer missing information.
-
-If this section contains no useful information,
-respond exactly:
+If the section contains no relevant information, respond exactly:
 
 NO_RELEVANT_INFORMATION
 
-Be concise.
-
+Return only the extracted evidence or the specified fallback.
 </task>
 
-
 <context>
-
 %s
-
 </context>
 
-
 <question>
-
 %s
-
 </question>

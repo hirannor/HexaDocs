@@ -15,6 +15,7 @@ import java.util.Map;
  */
 @Component
 class ClasspathPromptProvider implements PromptProvider {
+
     private static final Map<PromptType, String> PROMPT_PATHS = createPromptPaths();
 
     private final Map<PromptType, String> prompts;
@@ -25,7 +26,13 @@ class ClasspathPromptProvider implements PromptProvider {
 
     @Override
     public String get(final PromptType promptType) {
-        return prompts.get(promptType);
+        final String prompt = prompts.get(promptType);
+
+        if (prompt == null) {
+            throw new IllegalArgumentException("No prompt registered for type: " + promptType);
+        }
+
+        return prompt;
     }
 
     private Map<PromptType, String> loadPrompts() {
@@ -33,7 +40,7 @@ class ClasspathPromptProvider implements PromptProvider {
 
         PROMPT_PATHS.forEach((promptType, path) -> loadedPrompts.put(promptType, load(path)));
 
-        return loadedPrompts;
+        return Map.copyOf(loadedPrompts);
     }
 
     private String load(final String path) {
@@ -50,6 +57,7 @@ class ClasspathPromptProvider implements PromptProvider {
         final Map<PromptType, String> paths = new EnumMap<>(PromptType.class);
 
         paths.put(PromptType.SYSTEM, "prompts/chat/system.txt");
+        paths.put(PromptType.SPECIFIC_QUESTION, "prompts/chat/specific-question.txt");
         paths.put(PromptType.DOCUMENT_ANALYSIS, "prompts/chat/document-analysis.txt");
         paths.put(PromptType.DOCUMENT_WIDE, "prompts/chat/document-wide.txt");
 

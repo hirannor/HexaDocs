@@ -1,15 +1,17 @@
+
 package io.github.hirannor.hexadocs.adapter.persistence.jpa;
 
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.persistence.EntityManagerFactory;
 import liquibase.integration.spring.SpringLiquibase;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
-import org.springframework.boot.autoconfigure.orm.jpa.JpaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
+import org.springframework.boot.jpa.autoconfigure.JpaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
@@ -17,58 +19,67 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
 
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @ComponentScan
-@ConditionalOnProperty(value = "adapter.persistence",
-        havingValue = "spring-data-jpa")
-@EnableConfigurationProperties({JpaProperties.class, DataSourceProperties.class})
+@ConditionalOnProperty(
+        value = "adapter.persistence",
+        havingValue = "spring-data-jpa"
+)
+@EnableConfigurationProperties({
+        JpaProperties.class,
+        DataSourceProperties.class
+})
 public class JpaPersistenceConfiguration {
 
-    private static final String BUNDLE_INIT_PATH = "classpath:adapter/persistence/bundle-init.xml";
-
-    final DataSourceProperties dataSourceProperties;
-    final JpaProperties jpaProperties;
-
-    @Autowired
-    JpaPersistenceConfiguration(final DataSourceProperties dataSourceProperties, final JpaProperties jpaProperties) {
-        this.dataSourceProperties = dataSourceProperties;
-        this.jpaProperties = jpaProperties;
-    }
+    private static final String BUNDLE_INIT_PATH =
+            "classpath:adapter/persistence/bundle-init.xml";
 
     @Bean
-    DataSource createDataSource(final DataSourceProperties dataSourceProperties) {
-        return dataSourceProperties.initializeDataSourceBuilder().type(HikariDataSource.class).build();
+    DataSource createDataSource(
+            final DataSourceProperties dataSourceProperties) {
+
+        return dataSourceProperties.initializeDataSourceBuilder()
+                .type(HikariDataSource.class)
+                .build();
     }
 
     @Bean("liquibaseForPersistence")
-    SpringLiquibase initializeDatabaseMigration(final DataSource ds) {
+    SpringLiquibase initializeDatabaseMigration(final DataSource dataSource) {
         final SpringLiquibase liquibase = new SpringLiquibase();
-        liquibase.setDataSource(ds);
+
+        liquibase.setDataSource(dataSource);
         liquibase.setChangeLog(BUNDLE_INIT_PATH);
 
         return liquibase;
     }
 
     @Bean(name = "entityManagerFactory")
-    LocalContainerEntityManagerFactoryBean createEntityManagerFactory(final DataSource ds,
-                                                                      final JpaProperties jpaProperties) {
-        final LocalContainerEntityManagerFactoryBean em = new LocalContainerEntityManagerFactoryBean();
-        em.setDataSource(ds);
-        em.setPackagesToScan(JpaPersistenceConfiguration.class.getPackage().getName());
+    @DependsOn("liquibaseForPersistence")
+    LocalContainerEntityManagerFactoryBean createEntityManagerFactory(
+            final DataSource dataSource,
+            final JpaProperties jpaProperties) {
 
-        final HibernateJpaVendorAdapter vendorAdapter = new HibernateJpaVendorAdapter();
+        final HibernateJpaVendorAdapter vendorAdapter =
+                new HibernateJpaVendorAdapter();
+
         vendorAdapter.setShowSql(jpaProperties.isShowSql());
 
-        em.setJpaVendorAdapter(vendorAdapter);
-        em.setJpaPropertyMap(jpaProperties.getProperties());
-        return em;
+        final LocalContainerEntityManagerFactoryBean entityManagerFactory =
+                new LocalContainerEntityManagerFactoryBean();
+
+        entityManagerFactory.setDataSource(dataSource);
+        entityManagerFactory.setPackagesToScan(
+                JpaPersistenceConfiguration.class.getPackageName());
+        entityManagerFactory.setJpaVendorAdapter(vendorAdapter);
+        entityManagerFactory.setJpaPropertyMap(jpaProperties.getProperties());
+
+        return entityManagerFactory;
     }
 
     @Bean(name = "transactionManager")
-    PlatformTransactionManager createTransactionManager(final LocalContainerEntityManagerFactoryBean emf) {
-        final JpaTransactionManager txManager = new JpaTransactionManager();
-        txManager.setEntityManagerFactory(emf.getObject());
-        return txManager;
-    }
+    PlatformTransactionManager createTransactionManager(
+            final EntityManagerFactory entityManagerFactory) {
 
+        return new JpaTransactionManager(entityManagerFactory);
+    }
 }

@@ -5,10 +5,10 @@
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
         xsi:schemaLocation="
             http://www.liquibase.org/xml/ns/dbchangelog
-            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd"
+        logicalFilePath="adapter/persistence/ddl/create-conversation-history-1.0.0.xml">
 
-
-    <changeSet id="006-create-conversation-history" author="hirannor">
+<changeSet id="006-create-conversation-history" author="hirannor">
 
         <createSequence
                 sequenceName="conversation_seq"

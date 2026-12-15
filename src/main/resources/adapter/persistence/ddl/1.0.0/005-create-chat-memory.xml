@@ -5,10 +5,10 @@
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
         xsi:schemaLocation="
             http://www.liquibase.org/xml/ns/dbchangelog
-            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd"
+        logicalFilePath="adapter/persistence/ddl/create-chat-memory-1.0.0.xml">
 
-
-    <changeSet id="005-create-chat-memory" author="hirannor">
+<changeSet id="005-create-chat-memory" author="hirannor">
 
         <createTable tableName="SPRING_AI_CHAT_MEMORY">
 

@@ -4,9 +4,11 @@
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
         xsi:schemaLocation="
             http://www.liquibase.org/xml/ns/dbchangelog
-            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd"
+        logicalFilePath="adapter/persistence/ddl/create-document-texts-1.0.0.xml">
 
-    <changeSet id="002-create-document-texts" author="hirannor">
+
+<changeSet id="002-create-document-texts" author="hirannor">
 
         <createTable tableName="HEX_DOCUMENT_TEXTS">
 

@@ -1,30 +1,39 @@
+
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.amqp.core.*;
+import io.github.hirannor.hexadocs.application.chat.service.AnswerGenerated;
+import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
+import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
+import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
+import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobStarted;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseCreated;
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
-import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.amqp.RabbitProperties;
-import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
+import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.rabbitmq.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.util.Objects;
-
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @ComponentScan
-@ConditionalOnProperty(value = "adapter.messaging",
-        havingValue = "rabbitmq")
+@ConditionalOnProperty(
+        value = "adapter.messaging",
+        havingValue = "rabbitmq"
+)
 @EnableScheduling
 @EnableConfigurationProperties(RabbitMqConfigurationProperties.class)
 public class RabbitMqMessagingConfiguration {
@@ -32,15 +41,10 @@ public class RabbitMqMessagingConfiguration {
     public static final String MESSAGE_QUEUE_RK = "messages";
 
     private final RabbitMqConfigurationProperties properties;
-    private final ObjectMapper objectMapper;
-    private final RabbitProperties rabbitProperties;
 
-    @Autowired
-    RabbitMqMessagingConfiguration(final RabbitMqConfigurationProperties properties, final ObjectMapper objectMapper,
-                                   final RabbitProperties rabbitProperties) {
+    RabbitMqMessagingConfiguration(
+            final RabbitMqConfigurationProperties properties) {
         this.properties = properties;
-        this.objectMapper = objectMapper;
-        this.rabbitProperties = rabbitProperties;
     }
 
     @Bean
@@ -50,48 +54,53 @@ public class RabbitMqMessagingConfiguration {
 
     @Bean
     Queue messageQueue() {
-        return QueueBuilder.durable(properties.getQueueName()).build();
+        return QueueBuilder.durable(properties.getQueueName())
+                .build();
     }
 
     @Bean
-    Binding createHexaQueueBinding() {
-        return BindingBuilder.bind(this.messageQueue()).to(messageExchange()).with(MESSAGE_QUEUE_RK);
+    Binding createHexaQueueBinding(
+            final Queue messageQueue,
+            final TopicExchange messageExchange) {
+
+        return BindingBuilder.bind(messageQueue)
+                .to(messageExchange)
+                .with(MESSAGE_QUEUE_RK);
     }
 
     @Bean
-    ConnectionFactory connectionFactory() {
-        final CachingConnectionFactory connection = new CachingConnectionFactory();
-        connection.setHost(rabbitProperties.getHost());
-        connection.setPort(rabbitProperties.getPort());
-        connection.setUsername(rabbitProperties.getUsername());
-        connection.setPassword(rabbitProperties.getPassword());
-        return connection;
+    JacksonJsonMessageConverter messageConverter() {
+        return new JacksonJsonMessageConverter(
+                KnowledgeBaseCreated.class.getPackageName(),
+                DocumentRegistered.class.getPackageName(),
+                IngestionJobStarted.class.getPackageName(),
+                AnswerGenerated.class.getPackageName(),
+                DocumentTextExtracted.class.getPackageName(),
+                DocumentTextExtractionFailed.class.getPackageName(),
+                DocumentVectorIndexed.class.getPackageName(),
+                DocumentVectorIndexingFailed.class.getPackageName()
+        );
     }
 
     @Bean(name = "rabbitListenerContainerFactory")
     SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
-            final SimpleRabbitListenerContainerFactoryConfigurer configurer) {
+            final SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            final ConnectionFactory connectionFactory,
+            final JacksonJsonMessageConverter messageConverter) {
 
-        final SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
-        configurer.configure(factory, this.connectionFactory());
-        Objects.requireNonNull(factory);
+        final SimpleRabbitListenerContainerFactory factory =
+                new SimpleRabbitListenerContainerFactory();
 
-        factory.setMessageConverter(createJacksonMessageConverter());
+        configurer.configure(factory, connectionFactory);
 
-        factory.setAdviceChain(RetryInterceptorBuilder.stateless().maxAttempts(properties.getRetry().getMaxAttempts())
-                .backOffOptions(2000, 2.0, 10000).recoverer(new RejectAndDontRequeueRecoverer()).build());
+        factory.setMessageConverter(messageConverter);
+
+        factory.setAdviceChain(RetryInterceptorBuilder.stateless()
+                .maxRetries(properties.getRetry().getMaxAttempts() - 1)
+                .backOffOptions(2000, 2.0, 10000)
+                .recoverer(new RejectAndDontRequeueRecoverer())
+                .build());
 
         return factory;
-    }
-
-    @Bean
-    RabbitTemplate rabbitTemplate() {
-        final RabbitTemplate template = new RabbitTemplate(connectionFactory());
-        template.setMessageConverter(createJacksonMessageConverter());
-        return template;
-    }
-
-    private Jackson2JsonMessageConverter createJacksonMessageConverter() {
-        return new Jackson2JsonMessageConverter(objectMapper);
     }
 }

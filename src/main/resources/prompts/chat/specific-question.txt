@@ -1,0 +1,26 @@
+<task>
+Answer the question using only the provided context.
+
+Requirements:
+- Answer all parts of the question directly.
+- Combine relevant information from multiple sources when necessary.
+- Include only claims supported by the provided context.
+- Do not extend the answer beyond the scope of the question.
+- If information is incomplete, provide the supported information and identify what is missing.
+- Cite each factual claim using its corresponding source identifier in the format [Source N].
+- Use only source identifiers present in the context.
+
+If the context contains no information that answers the question, respond exactly:
+
+I don't know based on the provided documents.
+
+Return only the final answer.
+</task>
+
+<context>
+%s
+</context>
+
+<question>
+%s
+</question>

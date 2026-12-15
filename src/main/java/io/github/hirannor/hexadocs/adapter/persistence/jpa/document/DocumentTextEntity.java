@@ -1,6 +1,8 @@
 package io.github.hirannor.hexadocs.adapter.persistence.jpa.document;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -27,10 +29,8 @@ public class DocumentTextEntity {
             nullable = false)
     private int pageNumber;
 
-    @Lob
-    @Column(name = "CONTENT",
-            nullable = false)
-    @Basic(fetch = FetchType.LAZY)
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "CONTENT", columnDefinition = "TEXT")
     private String content;
 
     @Column(name = "CREATED_AT",

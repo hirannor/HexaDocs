@@ -1,3 +1,4 @@
+
 package io.github.hirannor.hexadocs;
 
 import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfiguration;
@@ -12,30 +13,42 @@ import io.github.hirannor.hexadocs.adapter.web.rest.RestConfiguration;
 import io.github.hirannor.hexadocs.adapter.web.websocket.WebSocketConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 
 @Import({
-        RestConfiguration.class, JpaPersistenceConfiguration.class, SpringAiConfiguration.class,
-        RabbitMqMessagingConfiguration.class, HybridPdfTextExtractionConfiguration.class,
-        NlpTextChunkerConfiguration.class, LocalFileSystemDocumentStorageConfiguration.class,
-        WebSocketConfiguration.class, GuiConfiguration.class, RuleBasedQueryClassifierConfiguration.class
+        RestConfiguration.class,
+        JpaPersistenceConfiguration.class,
+        SpringAiConfiguration.class,
+        RabbitMqMessagingConfiguration.class,
+        HybridPdfTextExtractionConfiguration.class,
+        NlpTextChunkerConfiguration.class,
+        LocalFileSystemDocumentStorageConfiguration.class,
+        WebSocketConfiguration.class,
+        GuiConfiguration.class,
+        RuleBasedQueryClassifierConfiguration.class
 })
-@SpringBootApplication(exclude = {
-        org.springframework.boot.autoconfigure.liquibase.LiquibaseAutoConfiguration.class,
-        org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration.class,
-        org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration.class,
-        org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class
-})
+@SpringBootApplication(
+        proxyBeanMethods = false,
+        exclude = {
+                LiquibaseAutoConfiguration.class,
+                DataSourceAutoConfiguration.class,
+                HibernateJpaAutoConfiguration.class
+        }
+)
 @ComponentScan(excludeFilters = {
-        @ComponentScan.Filter(type = FilterType.REGEX,
-                pattern = "io.github.hirannor.hexadocs.adapter.*"),
+        @ComponentScan.Filter(
+                type = FilterType.REGEX,
+                pattern = "io\\.github\\.hirannor\\.hexadocs\\.adapter\\..*"
+        )
 })
 public class HexaDocsApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(HexaDocsApplication.class, args);
     }
-
 }

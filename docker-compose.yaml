@@ -1,9 +1,10 @@
+
 services:
   postgres:
     image: pgvector/pgvector:pg14
     restart: unless-stopped
     ports:
-      - ${POSTGRES_PORT}:5432
+      - "${POSTGRES_PORT}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -11,6 +12,11 @@ services:
     volumes:
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   rabbitmq:
     image: rabbitmq:3-management
@@ -21,6 +27,11 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   ollama:
     image: ollama/ollama:latest
@@ -31,37 +42,45 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     environment:
-      - OLLAMA_KEEP_ALIVE=10m
-      - OLLAMA_NUM_PARALLEL=2
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - capabilities: [ gpu ]
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_CONTEXT_LENGTH: 8192
 
   ollama-init:
     image: curlimages/curl:latest
     depends_on:
       - ollama
-    entrypoint: >
-      sh -c "
-      echo 'Waiting for Ollama...' &&
-      until curl -s http://ollama:11434/api/tags > /dev/null; do
-        sleep 2;
-      done &&
-      
-      echo 'Pulling mistral...' &&
-      curl http://ollama:11434/api/pull -d '{\"name\": \"mistral\"}' &&
-      
-      echo 'Pulling nomic-embed-text...' &&
-      curl http://ollama:11434/api/pull -d '{\"name\": \"nomic-embed-text\"}' &&
-      
-      echo 'Models preloaded'
-      "
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        echo 'Waiting for Ollama...'
+        until curl -fsS http://ollama:11434/api/tags > /dev/null; do
+          sleep 2
+        done
+
+        echo 'Pulling mistral...'
+        curl -fsS http://ollama:11434/api/pull \
+          -H 'Content-Type: application/json' \
+          -d '{"model":"mistral","stream":false}'
+
+        echo 'Pulling qwen2.5:14b...'
+        curl -fsS http://ollama:11434/api/pull \
+          -H 'Content-Type: application/json' \
+          -d '{"model":"qwen2.5:14b","stream":false}'
+
+        echo 'Pulling nomic-embed-text...'
+        curl -fsS http://ollama:11434/api/pull \
+          -H 'Content-Type: application/json' \
+          -d '{"model":"nomic-embed-text","stream":false}'
+
+        echo 'Models preloaded'
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
@@ -76,13 +95,18 @@ services:
 
       SPRING_AI_OLLAMA_BASE_URL: http://ollama:11434
 
-      TESSDATA_PREFIX: /usr/share/tesseract-ocr/4.00/tessdata
+    volumes:
+      - documents_data:/storage/documents
 
     depends_on:
-      - postgres
-      - rabbitmq
-      - ollama
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:
   ollama_data:
+  documents_data:
