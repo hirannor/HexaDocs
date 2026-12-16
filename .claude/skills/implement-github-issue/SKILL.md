@@ -1,6 +1,6 @@
 ---
 name: implement-github-issue
-description: Implement one HexaDocs GitHub issue end to end — analysis, branch, approved plan, implementation, verification, conventional commit and push. Manual only; run as /implement-github-issue <number>.
+description: Implement one HexaDocs GitHub issue end to end — analysis, branch, approved plan, implementation, verification, conventional commit, push and pull request. Manual only; run as /implement-github-issue <number>.
 argument-hint: <issue-number>
 disable-model-invocation: true
 ---
@@ -16,9 +16,13 @@ The steps are the default workflow. Deviate only deliberately and say why. The p
 - Never commit or push directly on the default branch.
 - Never commit secrets, `.env`, `storage/`, `logs/` or unrelated files. Never read them either.
 - Never describe or rely on roadmap capabilities as if they exist.
+- Never merge the pull request, enable auto-merge, close the issue or delete branches. Leave the PR open for the user's manual review and merge.
 
 ## Needs a separate explicit request
-Creating a PR, merging, closing the issue, deleting branches. Pushing with failed or skipped required verification needs explicit approval too.
+Merging, closing the issue and deleting branches are never done by this workflow, even when asked in the same session, unless the user explicitly asks for that specific action. Pushing or opening a PR with failed or skipped required verification needs explicit approval too.
+
+## Default completion workflow
+Implement the approved plan → complete the required verification → commit and push → create the pull request → stop. The PR is part of the default workflow and needs no separate request. The user reviews and merges it manually.
 
 ## 0. Tooling
 Use `gh` from PATH. If it is missing from PATH (common in the tool shells), use `C:\Program Files\GitHub CLI\gh.exe`. Confirm `gh auth status` and that `origin` is `hirannor/HexaDocs`. Stop only if neither works.
@@ -59,5 +63,10 @@ Present a concise plan: scope, affected components and port boundaries, tests, r
 2. Conventional commit, `<feat|fix|refactor|docs|test|chore>: <lowercase summary>`, with `Refs #<n>` in the body. Do not use `Closes`/`Fixes`. Add the session's Co-Authored-By trailer.
 3. `git push -u origin <branch>`. If it is rejected, stop and report.
 
-## 7. Completion report
-Issue number and title · branch · implementation summary · changed files · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
+## 7. Pull request
+1. Check for an existing PR for the branch (`gh pr list --head <branch> --state all`). If one is open, update its body instead of creating another.
+2. Otherwise `gh pr create --base <default> --head <branch>` with the commit's conventional title. The body has a summary, `Refs #<n>` (never `Closes`/`Fixes`), the verification results including skipped checks, and the session's PR attribution line.
+3. Leave it open. Do not merge it, enable auto-merge, close the issue or delete the branch. Report the PR URL and stop.
+
+## 8. Completion report
+Issue number and title · branch · implementation summary · changed files · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · PR URL and state (open, awaiting manual review) · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
