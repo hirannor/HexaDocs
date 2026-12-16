@@ -1,0 +1,63 @@
+---
+name: implement-github-issue
+description: Implement one HexaDocs GitHub issue end to end — analysis, branch, approved plan, implementation, verification, conventional commit and push. Manual only; run as /implement-github-issue <number>.
+argument-hint: <issue-number>
+disable-model-invocation: true
+---
+
+# Implement a GitHub issue
+
+Input: `$ARGUMENTS` = issue number in `hirannor/HexaDocs`. If it is missing or not numeric, stop and ask.
+The steps are the default workflow. Deviate only deliberately and say why. The project rules in `CLAUDE.md`, `.claude/rules/` and the other skills in `.claude/skills/` apply and are not repeated here.
+
+## Safety constraints (unconditional)
+- Never force-push (`--force`, `--force-with-lease`), skip hooks, or rewrite published history.
+- Never discard, overwrite or silently stash changes you did not make.
+- Never commit or push directly on the default branch.
+- Never commit secrets, `.env`, `storage/`, `logs/` or unrelated files. Never read them either.
+- Never describe or rely on roadmap capabilities as if they exist.
+
+## Needs a separate explicit request
+Creating a PR, merging, closing the issue, deleting branches. Pushing with failed or skipped required verification needs explicit approval too.
+
+## 0. Tooling
+Use `gh` from PATH. If it is missing from PATH (common in the tool shells), use `C:\Program Files\GitHub CLI\gh.exe`. Confirm `gh auth status` and that `origin` is `hirannor/HexaDocs`. Stop only if neither works.
+
+## 1. Issue analysis
+1. `gh issue view <n> --json number,title,body,state,labels,milestone,url`. Extract requirements, acceptance criteria, the suggested branch, and the `Blocked by` (hard) and `Recommended after` (ordering only) sections.
+2. Hard blockers (also check native dependencies via `gh api repos/hirannor/HexaDocs/issues/<n>/dependencies/blocked_by`):
+   - **Implementation issue:** must be closed and its work merged into the default branch.
+   - **Investigation or decision issue:** closed with documented findings is enough, no code merge needed. Any remediation or follow-up issue it spawned must also be resolved.
+   - Any unresolved hard blocker: stop and report. An open `Recommended after` item: warn and continue.
+3. Resolve open product or architecture questions (label `needs-decision`, or ambiguity in the issue) with the user via AskUserQuestion before planning.
+4. Read the relevant existing code and the applicable rules and skills (`add-pipeline-event`, `add-persistent-aggregate`, `add-outbound-adapter`).
+
+## 2. Branch
+1. `git status --porcelain` must be empty. Otherwise stop and ask the user.
+2. Default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`. Then `git fetch origin`.
+3. If the issue's branch exists locally or on origin, switch to it and only fast-forward it. Otherwise create it from `origin/<default>` with `git switch -c <branch> origin/<default> --no-track`.
+4. Use the branch name written in the issue (prefixes `feature/ fix/ refactor/ chore/ docs/ test/`). If it has none, derive `feature/<n>-<slug>` and say so.
+
+## 3. Plan and approval
+Present a concise plan: scope, affected components and port boundaries, tests, risks, README/ROADMAP updates, and whether the full R01–R07 regression applies. Use plan mode or ExitPlanMode. **Make no code changes before explicit approval.**
+
+## 4. Implementation
+- Approved scope only. Preserve existing behaviour (especially PDF ingestion) unless the issue requires a change.
+- Follow existing architecture and conventions. No unrelated refactoring or speculative abstractions.
+- Add or update automated tests per `.claude/rules/testing.md`.
+- Update `README.md` and `docs/ROADMAP.md` where the change makes them stale.
+
+## 5. Verification
+- Run targeted tests, then `mvnw.cmd verify`.
+- Apply the `CLAUDE.md` Verification section. The issue may add requirements (label `rag-regression`).
+- Review the full diff, including untracked files, for scope creep and secrets.
+- Check every acceptance criterion and record the evidence.
+- Report failed checks and checks that could not be run (for example no Docker or Ollama). Do not commit or push after a failed or skipped required check unless the user explicitly approves.
+
+## 6. Commit and push
+1. Stage explicit paths, never `git add -A`.
+2. Conventional commit, `<feat|fix|refactor|docs|test|chore>: <lowercase summary>`, with `Refs #<n>` in the body. Do not use `Closes`/`Fixes`. Add the session's Co-Authored-By trailer.
+3. `git push -u origin <branch>`. If it is rejected, stop and report.
+
+## 7. Completion report
+Issue number and title · branch · implementation summary · changed files · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
