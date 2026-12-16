@@ -480,6 +480,16 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 
 > Running `docker compose down -v` removes the associated named volumes and may permanently delete stored documents, database records, and downloaded models.
 
+### Upload cleanup and orphan sweep
+
+If an upload fails and its transaction rolls back, the stored file is deleted immediately. A crash or an uncertain transaction outcome can still leave a file without a document, so a periodic sweep removes stored entries that have no `HEX_DOCUMENTS` row. Entries younger than the grace period are never removed, so the grace period must be longer than the longest upload transaction. The sweep only looks at UUID-named directories directly under the storage root and does not follow symbolic links.
+
+| Variable | Default | Description |
+|---|---|---|
+| `DOCUMENT_STORAGE_SWEEP_ENABLED` | `true` | Enables the orphan sweep |
+| `DOCUMENT_STORAGE_SWEEP_INTERVAL` | `PT1H` | Time between sweeps (ISO-8601 duration) |
+| `DOCUMENT_STORAGE_SWEEP_GRACE_PERIOD` | `PT1H` | Minimum age before an orphan is removed |
+
 ---
 
 ## 🧪 OCR — Tesseract Setup

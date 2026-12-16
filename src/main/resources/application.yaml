@@ -114,6 +114,10 @@ adapter:
 
 storage:
   local-file-system-path: ${DOCUMENT_STORAGE_PATH:/storage/documents}
+  sweep:
+    enabled: ${DOCUMENT_STORAGE_SWEEP_ENABLED:true}
+    interval: ${DOCUMENT_STORAGE_SWEEP_INTERVAL:PT1H}
+    grace-period: ${DOCUMENT_STORAGE_SWEEP_GRACE_PERIOD:PT1H}
 
 tesseract:
   datapath: ${TESSDATA_PREFIX:${user.home}/tessdata}
