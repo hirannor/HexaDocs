@@ -216,12 +216,12 @@ async function create(event) {
     controls();
     try {
         if (state.dialogKind === 'kb') {
-            const base = await api.createKnowledgeBase(name);
-            state.bases.push(base);
-            $('kb').append(new Option(base.name, base.id));
-            $('kb').value = idOf(base.id);
+            const created = await api.createKnowledgeBase(name);
+            // The create response only carries the id, so load the full knowledge base (name, readiness) from the list.
+            await loadBases();
+            $('kb').value = idOf(created.id);
             $('createDialog').close();
-            await selectBase(base.id);
+            await selectBase(created.id);
         } else {
             const conversation = await api.createConversation(state.kb.id, name);
             state.conversations.unshift(conversation);
