@@ -8,8 +8,8 @@
     <include file="/adapter/persistence/ddl/1.0.0/002-create-document-texts.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/003-create-ingestion-jobs.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/004-create-knowledge-bases.xml"/>
-    <include file="/adapter/persistence/ddl/1.0.0/005-create-chat-memory.xml"/>
-    <include file="/adapter/persistence/ddl/1.0.0/006-create-conversation-history.xml"/>
-    <include file="/adapter/persistence/ddl/2.0.0/001-drop-chat-memory.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/005-create-conversation-history.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/006-create-vector-store.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/007-enable-bm25-search.xml"/>
 
 </databaseChangeLog>

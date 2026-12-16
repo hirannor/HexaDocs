@@ -24,12 +24,15 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
     private static final String KNOWLEDGE_BASE_ID_METADATA_KEY = "knowledgeBaseId";
 
     private final VectorStore store;
-
+    private final Bm25Search bm25Search;
+    private final ReciprocalRankFusion rankFusion;
     private final SpringAiConfigurationProperties.RetrievalProperties retrievalProperties;
     private final SpringAiConfigurationProperties.EmbeddingProperties embeddingProperties;
 
-    SpringAiKnowledgeStore(final VectorStore store, final SpringAiConfigurationProperties properties) {
+    SpringAiKnowledgeStore(final VectorStore store, final Bm25Search bm25Search, final ReciprocalRankFusion rankFusion, final SpringAiConfigurationProperties properties) {
         this.store = store;
+        this.bm25Search = bm25Search;
+        this.rankFusion = rankFusion;
         this.retrievalProperties = properties.chat().retrieval();
         this.embeddingProperties = properties.embedding();
     }
@@ -40,43 +43,79 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
             return;
         }
 
-        final List<Document> aiDocuments = documents.stream().map(this::toSpringDocument).toList();
+        final List<Document> springDocuments = documents.stream()
+                .map(this::toSpringDocument)
+                .toList();
 
-        LOGGER.debug("Storing vector documents | count={}", aiDocuments.size());
+        LOGGER.debug("Storing {} vector documents", springDocuments.size());
 
-        aiDocuments.forEach(
-                document -> LOGGER.trace("Vector document | id={} | metadata={} | content={}", document.getId(),
-                        document.getMetadata(), document.getText()));
-
-        store.add(aiDocuments);
+        store.add(springDocuments);
     }
 
     @Override
     public List<VectorSearchResult> search(final VectorQuery query) {
-        final String prefixedQueryText = embeddingProperties.queryPrefix() + query.text();
+        final long startedAt = System.nanoTime();
 
-        final SearchRequest request = SearchRequest.builder().query(prefixedQueryText).topK(retrievalProperties.topK())
+        final List<VectorSearchResult> results = retrievalProperties.hybridEnabled()
+                ? hybridSearch(query)
+                : vectorOnlySearch(query);
+
+        LOGGER.debug("Retrieval completed: strategy={}, results={}, duration={} ms",
+                retrievalProperties.hybridEnabled() ? "hybrid" : "vector",
+                results.size(),
+                (System.nanoTime() - startedAt) / 1_000_000);
+
+        return results;
+    }
+
+    private List<VectorSearchResult> vectorOnlySearch(final VectorQuery query) {
+        return vectorSearch(query, retrievalProperties.topK()).stream()
+                .map(candidate -> new VectorSearchResult(candidate.id(), candidate.content(), candidate.score(), candidate.metadata()))
+                .toList();
+    }
+
+    private List<VectorSearchResult> hybridSearch(final VectorQuery query) {
+        final int candidateTopK = retrievalProperties.candidateTopK();
+
+        final List<RankedCandidate> vectorCandidates = vectorSearch(query, candidateTopK);
+        final List<RankedCandidate> bm25Candidates = bm25Search.search(query.text(), query.knowledgeBaseId().asText(), candidateTopK);
+
+        final List<FusedSearchResult> fusedResults = rankFusion.fuse(vectorCandidates, bm25Candidates, retrievalProperties.topK(), retrievalProperties.rrfRankConstant());
+
+        LOGGER.debug("Hybrid search: vectorCandidates={}, bm25Candidates={}, fusedResults={}", vectorCandidates.size(), bm25Candidates.size(), fusedResults.size());
+
+        fusedResults.forEach(result -> LOGGER.debug("Ranked chunk: id={}, vectorScore={}, bm25Score={}, fusionScore={}", result.id(), result.vectorScore(), result.bm25Score(), result.fusionScore()));
+
+        return fusedResults.stream()
+                .map(this::toHybridSearchResult)
+                .toList();
+    }
+
+    private List<RankedCandidate> vectorSearch(final VectorQuery query, final int topK) {
+        final long startedAt = System.nanoTime();
+
+        final String prefixedQuery = embeddingProperties.queryPrefix() + query.text();
+
+        final SearchRequest request = SearchRequest.builder()
+                .query(prefixedQuery)
+                .topK(topK)
                 .similarityThreshold(retrievalProperties.similarityThreshold())
-                .filterExpression(buildKnowledgeBaseFilter(query)).build();
+                .filterExpression(buildKnowledgeBaseFilter(query))
+                .build();
 
         final List<Document> documents = store.similaritySearch(request);
 
         if (documents == null || documents.isEmpty()) {
-            LOGGER.debug("No vector search results | knowledgeBaseId={} | query={}", query.knowledgeBaseId().asText(),
-                    query.text());
-
             return List.of();
         }
 
-        final List<VectorSearchResult> results = documents.stream().map(this::toSearchResult).toList();
+        final List<RankedCandidate> candidates = documents.stream()
+                .map(this::toRankedCandidate)
+                .toList();
 
-        LOGGER.debug("Vector search completed | knowledgeBaseId={} | resultCount={}", query.knowledgeBaseId().asText(),
-                results.size());
+        LOGGER.debug("Vector search returned {} candidates in {} ms", candidates.size(), (System.nanoTime() - startedAt) / 1_000_000);
 
-        results.forEach(result -> LOGGER.debug("Chunk | id={} | score={} | content={}", result.id(), result.score(),
-                result.content()));
-
-        return results;
+        return candidates;
     }
 
     private Document toSpringDocument(final VectorDocument vectorDocument) {
@@ -89,9 +128,25 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
         return new Document(vectorDocument.id(), prefixedContent, metadata);
     }
 
-    private VectorSearchResult toSearchResult(final Document document) {
-        return new VectorSearchResult(document.getId(), document.getText(), extractScore(document),
-                document.getMetadata());
+    private RankedCandidate toRankedCandidate(final Document document) {
+        return new RankedCandidate(document.getId(), document.getText(), document.getMetadata(), extractScore(document));
+    }
+
+    private VectorSearchResult toHybridSearchResult(final FusedSearchResult result) {
+        final Map<String, Object> metadata = new HashMap<>(result.metadata());
+
+        metadata.put("retrievalStrategy", "hybrid");
+        metadata.put("fusionScore", result.fusionScore());
+
+        if (result.vectorScore() != null) {
+            metadata.put("vectorScore", result.vectorScore());
+        }
+
+        if (result.bm25Score() != null) {
+            metadata.put("bm25Score", result.bm25Score());
+        }
+
+        return new VectorSearchResult(result.id(), result.content(), result.fusionScore(), metadata);
     }
 
     private String buildKnowledgeBaseFilter(final VectorQuery query) {

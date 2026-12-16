@@ -3,6 +3,8 @@ logging:
     root: INFO
     io.github.hirannor.hexadocs: DEBUG
     io.github.hirannor.hexadocs.adapter.ai.SpringAiQueryRewriter: TRACE
+    org.springframework.ai: DEBUG
+    org.springframework.jdbc.datasource.init: DEBUG
   file:
     path: logs
 
@@ -53,16 +55,18 @@ spring:
 
     vectorstore:
       pgvector:
-        initialize-schema: true
+        initialize-schema: false
         schema-name: public
         table-name: vector_store
         dimensions: ${EMBEDDING_DIMENSIONS:768}
         index-type: HNSW
         distance-type: COSINE_DISTANCE
 
-  session:
-    jdbc:
-      initialize-schema: always
+    session:
+      repository:
+        jdbc:
+          initialize-schema: always
+          platform: postgresql
 
 messaging:
   rabbit:
@@ -88,6 +92,9 @@ adapter:
       retrieval:
         top-k: ${RETRIEVAL_TOP_K:5}
         similarity-threshold: ${RETRIEVAL_SIMILARITY_THRESHOLD:0.50}
+        hybrid-enabled: ${RETRIEVAL_HYBRID_ENABLED:false}
+        candidate-top-k: ${RETRIEVAL_CANDIDATE_TOP_K:25}
+        rrf-rank-constant: ${RETRIEVAL_RRF_RANK_CONSTANT:60}
 
     embedding:
       model: ${EMBEDDING_MODEL:nomic-embed-text}

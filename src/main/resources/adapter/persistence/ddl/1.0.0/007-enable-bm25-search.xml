@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="
+            http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="001-enable-pg-search" author="hirannor" context="hybrid">
+        <sql>
+            CREATE EXTENSION IF NOT EXISTS pg_search;
+        </sql>
+    </changeSet>
+
+    <changeSet id="002-add-lexical-content" author="hirannor" context="hybrid">
+        <sql>
+            ALTER TABLE public.vector_store
+                ADD COLUMN IF NOT EXISTS lexical_content TEXT
+                GENERATED ALWAYS AS (
+                CASE
+                WHEN starts_with(content, 'search_document: ')
+                THEN substring(content FROM 18)
+                ELSE content
+                END
+                ) STORED;
+        </sql>
+    </changeSet>
+
+    <changeSet id="003-create-bm25-index" author="hirannor" context="hybrid">
+        <sql>
+            CREATE INDEX IF NOT EXISTS idx_vector_store_bm25
+                ON public.vector_store
+                USING paradedb (id, lexical_content)
+                WITH (key_field = 'id');
+        </sql>
+    </changeSet>
+
+    <changeSet id="004-create-knowledge-base-index" author="hirannor" context="hybrid">
+        <sql>
+            CREATE INDEX IF NOT EXISTS idx_vector_store_knowledge_base
+                ON public.vector_store ((metadata ->> 'knowledgeBaseId'));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

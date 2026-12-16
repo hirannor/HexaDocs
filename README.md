@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Commons Clause](https://img.shields.io/badge/Commons-Clause-red.svg)](https://commonsclause.com/)
 
-A **domain-driven, event-driven document intelligence system** built with **Hexagonal Architecture**, designed to support semantic document ingestion, embedding, retrieval, and AI-powered question answering using Retrieval-Augmented Generation (RAG).
+A **domain-driven, event-driven document intelligence system** built with **Hexagonal Architecture**, designed to support semantic document ingestion, embedding, hybrid retrieval, and AI-powered question answering using Retrieval-Augmented Generation (RAG).
 
 ---
 
@@ -12,7 +12,7 @@ A **domain-driven, event-driven document intelligence system** built with **Hexa
 
 HexaDocs transforms documents into searchable knowledge bases that users can interact with through natural language conversations.
 
-The system combines document processing, semantic search, and configurable local or cloud-hosted large language models to provide context-aware answers grounded in uploaded documents.
+The system combines document processing, semantic and lexical search, and configurable local or cloud-hosted large language models to provide context-aware answers grounded in uploaded documents.
 
 HexaDocs is designed around clean architecture principles, strong domain modeling, asynchronous event-driven workflows, and interchangeable infrastructure components.
 
@@ -37,10 +37,13 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Vector persistence using PostgreSQL and pgvector
 - Knowledge Base-specific document indexing
 
-### 🔎 Semantic Search
+### 🔎 Semantic and Hybrid Search
 
 - Query embedding generation
-- Vector similarity search
+- Vector similarity search using pgvector
+- BM25 lexical search using ParadeDB
+- Hybrid retrieval using Reciprocal Rank Fusion (RRF)
+- Configurable vector-only or hybrid retrieval
 - Knowledge Base-scoped retrieval
 - Configurable retrieval parameters
 - Source-aware context construction
@@ -120,6 +123,7 @@ flowchart TB
 
     subgraph Outbound["Outbound Adapters"]
         AI[Spring AI]
+        RETRIEVAL[Vector / Hybrid Retrieval]
         NLP[NLP Chunking]
         PDF[PDF Extraction]
         FILE[File Storage]
@@ -136,6 +140,7 @@ flowchart TB
     CONSUMER --> EVENTS
 
     PORTS --- AI
+    PORTS --- RETRIEVAL
     PORTS --- NLP
     PORTS --- PDF
     PORTS --- FILE
@@ -146,13 +151,16 @@ flowchart TB
 
     AI --> OLLAMA[Ollama]
     AI --> OPENAI[OpenAI API]
-    AI --> VECTOR[(pgvector)]
+    RETRIEVAL --> VECTOR[pgvector]
+    RETRIEVAL --> BM25[ParadeDB / BM25]
+    VECTOR --> PG[(PostgreSQL)]
+    BM25 --> PG
     NLP --> ICU[ICU4J / JTokkit]
     PDF --> PDFBOX[Apache PDFBox]
     PDF --> OCR[Tesseract OCR]
     FILE --> FS[(File System)]
     MSG --> RABBIT_OUT[RabbitMQ]
-    DB --> PG[(PostgreSQL)]
+    DB --> PG
     WS --> UI_OUT[Web UI]
 
     classDef inbound fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
@@ -162,13 +170,12 @@ flowchart TB
 
     class REST,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,DOM,PORTS core
-    class AI,NLP,PDF,FILE,MSG,DB,CLASSIFICATION,WS outbound
-    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,OPENAI,VECTOR,ICU,PDFBOX,OCR,FS,PG external
+    class AI,RETRIEVAL,NLP,PDF,FILE,MSG,DB,CLASSIFICATION,WS outbound
+    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
     style Core fill:#251d38,stroke:#a78bfa,color:#ffffff
     style Outbound fill:#142e26,stroke:#34d399,color:#ffffff
-
 ```
 
 ---
@@ -183,6 +190,7 @@ flowchart TB
 | Spring Data JPA | Relational persistence |
 | PostgreSQL | Database |
 | pgvector | Vector storage and similarity search |
+| ParadeDB | BM25 lexical search |
 | RabbitMQ | Asynchronous messaging |
 | Ollama | Local AI model inference and embeddings |
 | OpenAI API | Optional cloud inference and embeddings |
@@ -275,7 +283,9 @@ Semantic Chunking
     ↓
 Embedding Generation
     ↓
-Vector Storage
+Document Indexing
+    ├── Vector Index (pgvector)
+    └── Lexical Index (BM25, when enabled)
 ```
 
 ### Question Answering
@@ -289,7 +299,15 @@ Query Classification / Rewriting
     ↓
     ├── Specific Question
     │       ↓
-    │   Semantic Search
+    │   Retrieval Strategy
+    │       ├── Vector-Only Search
+    │       │       ↓
+    │       │   Vector Similarity Search
+    │       │
+    │       └── Hybrid Search
+    │               ├── Vector Similarity Search
+    │               ├── BM25 Lexical Search
+    │               └── Reciprocal Rank Fusion (RRF)
     │       ↓
     │   Context Construction
     │
@@ -303,6 +321,8 @@ LLM Answer Generation
     ↓
 Conversation Memory
 ```
+
+Hybrid retrieval combines semantic similarity with lexical relevance. Vector search captures conceptual relationships, while BM25 improves retrieval of specific terms, identifiers, error codes, and technical terminology. Reciprocal Rank Fusion combines both ranked result sets into a unified ranking.
 
 ---
 
@@ -328,7 +348,7 @@ HexaDocs provides multiple Docker Compose configurations for different hardware 
 The base configuration starts the application and its required infrastructure:
 
 - HexaDocs application
-- PostgreSQL with pgvector
+- PostgreSQL with pgvector and optional ParadeDB support
 - RabbitMQ
 - Ollama
 - Ollama model initialization service
@@ -451,7 +471,7 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 
 | Volume | Purpose |
 |---|---|
-| `postgres_data` | Database records and document vectors |
+| Database volume | Database records, document vectors, and search indexes |
 | `ollama_data` | Downloaded AI models |
 | `documents_data` | Uploaded documents |
 
@@ -555,8 +575,11 @@ HexaDocs provides application-level configuration for:
 - Embedding dimensions and model-specific document/query prefixes
 - OpenAI API credentials
 - LLM temperature and output token limits
-- Vector search result limits
-- Similarity thresholds
+- Vector-only or hybrid retrieval strategy
+- Retrieval result limits
+- Vector similarity thresholds
+- Hybrid retrieval candidate limits
+- Reciprocal Rank Fusion (RRF) rank constant
 - Document storage
 - Document extraction
 - Text chunking
@@ -564,6 +587,18 @@ HexaDocs provides application-level configuration for:
 - Messaging and persistence adapters
 
 Infrastructure configuration is managed through Docker Compose, environment variables in `.env`, and application configuration properties. Copy `.env.example` to `.env` if available, configure credentials and model settings, and restart the application after changes. When running directly from an IDE, supply the environment variables to the run configuration.
+
+### Retrieval Configuration
+
+```dotenv
+RETRIEVAL_HYBRID_ENABLED=true
+RETRIEVAL_TOP_K=5
+RETRIEVAL_SIMILARITY_THRESHOLD=0.50
+RETRIEVAL_CANDIDATE_TOP_K=25
+RETRIEVAL_RRF_RANK_CONSTANT=60
+```
+
+Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` extension and a BM25 index. Setting `RETRIEVAL_HYBRID_ENABLED=false` enables vector-only retrieval.
 
 ---
 
@@ -573,7 +608,7 @@ Infrastructure configuration is managed through Docker Compose, environment vari
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.
-- Retrieval quality depends on document extraction, chunking, and embedding quality.
+- Retrieval quality depends on document extraction, chunking, embedding quality, and lexical relevance.
 - Large local models may require significant RAM or GPU memory; multiple models may trigger eviction and reloading.
 - Cloud AI providers require network access and may incur usage costs.
 - Switching embedding models requires reindexing and may require a vector schema migration.

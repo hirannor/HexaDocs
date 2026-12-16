@@ -4,6 +4,7 @@ package io.github.hirannor.hexadocs.adapter.persistence.jpa;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManagerFactory;
 import liquibase.integration.spring.SpringLiquibase;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
@@ -18,6 +19,7 @@ import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
+import java.util.Map;
 
 @Configuration(proxyBeanMethods = false)
 @ComponentScan
@@ -44,11 +46,17 @@ public class JpaPersistenceConfiguration {
     }
 
     @Bean("liquibaseForPersistence")
-    SpringLiquibase initializeDatabaseMigration(final DataSource dataSource) {
+    SpringLiquibase initializeDatabaseMigration(
+            final DataSource dataSource,
+            @Value("${HEXADOCS_LIQUIBASE_CONTEXTS:vector}") final String contexts,
+            @Value("${spring.ai.vectorstore.pgvector.dimensions:768}") final int embeddingDimensions) {
+
         final SpringLiquibase liquibase = new SpringLiquibase();
 
         liquibase.setDataSource(dataSource);
         liquibase.setChangeLog(BUNDLE_INIT_PATH);
+        liquibase.setContexts(contexts);
+        liquibase.setChangeLogParameters(Map.of("embeddingDimensions", String.valueOf(embeddingDimensions)));
 
         return liquibase;
     }
