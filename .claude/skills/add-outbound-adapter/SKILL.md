@@ -1,0 +1,32 @@
+---
+name: add-outbound-adapter
+description: Add a new outbound port and its adapter in HexaDocs (e.g. a new text extractor, document classifier, storage backend or AI capability), wired through an explicit adapter configuration. Use when introducing a new external technology or an alternative implementation of an existing port.
+---
+
+# Add an outbound port + adapter
+
+Reference implementations: `adapter/classification/` (smallest) and `adapter/extraction/pdf/` (with properties and a bean).
+
+These steps are the current default. If one doesn't fit, deviate deliberately and say why. Keep the dependency direction and the port boundaries.
+
+1. **Port: reuse first.**
+   - **Reuse an existing port** when its contract fits: the same inputs and outputs, the same meaning, and the same failure behaviour. The new adapter is then just another implementation.
+   - **Don't widen an existing port** to fit one adapter.
+   - **Add a new port only when justified**, for example when fitting the existing one would need framework types, unrelated parameters, or a change of meaning that affects current callers. State the reason in the summary or PR.
+   - **A new port** is a public interface with Javadoc in `application/<ctx>/port/<concern>/`. Use only domain or application types in its signature (records for DTOs), with no framework types.
+2. **Adapter.** Create `adapter/<kind>/<impl>/<Impl><PortName>.java` as a package-private `@Component` with a package-private constructor and constructor injection. Framework types stay inside this package.
+3. **Configuration.** Create `<Impl>Configuration` in the same package:
+   `@Configuration @ComponentScan @ConditionalOnProperty(value = "adapter.<kind>", havingValue = "<impl>")`.
+   Add `@EnableConfigurationProperties(<Impl>Properties.class)` if the adapter has settings. Properties classes are records, validated in the compact constructor; JavaBeans also exist in the codebase.
+4. **Register.** Add the configuration to `@Import` in `HexaDocsApplication`. The root component scan excludes `adapter..*`, so without this the bean is never created.
+5. **Configure.**
+   - Add the selector under `adapter:` in `application.yaml` and its settings with `${ENV_VAR:default}`.
+   - Document new env vars in `.env.example` and the README configuration section.
+   - Pass them through `docker-compose.yaml` `app.environment` only if a container-specific value is needed.
+   - Ask before changing runtime configuration if the user hasn't requested it.
+6. **Several implementations of one port** (e.g. extractors by media type, ROADMAP Phase 1): introduce a selecting strategy in the application layer or a composite adapter. Leave existing behaviour (`HybridPdfTextExtractor` for PDF) unchanged.
+7. **Verify.**
+   - `./mvnw verify` must pass.
+   - Start the app and check the bean is active (startup log).
+   - **On the ingestion, retrieval or answer path** (extraction, chunking, embeddings, vector or BM25 search, classification, rewriting, prompts): run the full R01–R07 regression in `docs/RAG-EVALUATION.md`, plus representative samples of any new document or media type.
+   - **Otherwise** (for example file storage, messaging or a non-RAG integration): do targeted checks that the port behaves as expected through its use case. See `CLAUDE.md` → Verification.
