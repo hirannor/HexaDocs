@@ -7,8 +7,11 @@ Requirements:
 - Preserve exact names, identifiers, numbers, dates, units, and terminology.
 - Preserve relevant conditions, exceptions, restrictions, and qualifications.
 - Preserve conflicting information when present.
-- Associate each extracted fact or group of related facts with its source identifier using the format [Source N].
-- Use only source identifiers present in the provided section.
+- Associate each extracted fact or group of related facts with its source using the format [Source N, Page P].
+- Preserve the original source identifiers and their corresponding page numbers exactly as provided in the context.
+- When evidence originates from multiple sources, cite each relevant source separately.
+- If the page number is unknown, cite only [Source N].
+- Never renumber sources or invent source identifiers or page numbers.
 - For broad questions, cover all relevant topics in the section.
 - Be concise without omitting relevant evidence.
 

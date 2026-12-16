@@ -18,12 +18,6 @@ class SpringAiQueryRewriter implements QueryRewriter {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SpringAiQueryRewriter.class);
 
-    private static final String MODEL = "mistral";
-    private static final double TEMPERATURE = 0.0;
-    private static final int MAX_TOKENS = 96;
-    private static final int MAX_QUERY_LENGTH = 300;
-    private static final int MAX_ADDITIONAL_CHARACTERS = 100;
-
     private static final Pattern COMMENTARY_PATTERN = Pattern.compile(
             "(?i)\\(\\s*assuming\\b|\\b(?:rewritten question|standalone question|original question|conversation history)\\s*:"
     );
@@ -34,10 +28,12 @@ class SpringAiQueryRewriter implements QueryRewriter {
 
     private final ChatClient chatClient;
     private final PromptProvider promptProvider;
+    private final SpringAiConfigurationProperties.QueryRewriterProperties properties;
 
-    SpringAiQueryRewriter(final ChatClient chatClient, final PromptProvider promptProvider) {
+    SpringAiQueryRewriter(final ChatClient chatClient, final PromptProvider promptProvider, final SpringAiConfigurationProperties properties) {
         this.chatClient = chatClient;
         this.promptProvider = promptProvider;
+        this.properties = properties.queryRewriter();
     }
 
     @Override
@@ -51,7 +47,7 @@ class SpringAiQueryRewriter implements QueryRewriter {
         final String userPrompt = promptProvider.get(PromptType.QUERY_REWRITER_USER).formatted(conversation, question);
 
         final String rewrittenQuery = chatClient.prompt()
-                .options(ChatOptions.builder().temperature(TEMPERATURE).maxTokens(MAX_TOKENS).model(MODEL))
+                .options(ChatOptions.builder().temperature(properties.temperature()).maxTokens(properties.maxTokens()).model(properties.model()))
                 .system(systemPrompt)
                 .user(userPrompt)
                 .call()
@@ -92,11 +88,11 @@ class SpringAiQueryRewriter implements QueryRewriter {
             return originalQuestion;
         }
 
-        if (query.isBlank() || query.length() > MAX_QUERY_LENGTH) {
+        if (query.isBlank() || query.length() > properties.maxQueryLength()) {
             return fallback(originalQuestion, "invalid query length");
         }
 
-        if (query.length() - originalQuestion.length() > MAX_ADDITIONAL_CHARACTERS) {
+        if (query.length() - originalQuestion.length() > properties.maxAdditionalCharacters()) {
             return fallback(originalQuestion, "excessive query expansion");
         }
 

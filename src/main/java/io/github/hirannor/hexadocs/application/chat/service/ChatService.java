@@ -17,6 +17,7 @@ import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.K
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorQuery;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorSearchResult;
 import io.github.hirannor.hexadocs.domain.conversation.Conversation;
+import io.github.hirannor.hexadocs.domain.conversation.ConversationId;
 import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
 import io.github.hirannor.hexadocs.domain.conversation.ConversationRepository;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
@@ -100,8 +101,8 @@ class ChatService implements QuestionAsking {
         LOGGER.info("Question classified | queryType={} | conversationId={} | knowledgeBaseId={}", queryType, conversationId, knowledgeBaseId.asText());
 
         final Answer answer = switch (queryType) {
-            case SPECIFIC -> answerSpecificQuestion(knowledgeBaseId, rewrittenQuery);
-            case DOCUMENT_WIDE -> answerDocumentWideQuestion(knowledgeBaseId, rewrittenQuery);
+            case SPECIFIC -> answerSpecificQuestion(knowledgeBaseId, command.conversationId(),  rewrittenQuery);
+            case DOCUMENT_WIDE -> answerDocumentWideQuestion(knowledgeBaseId, command.conversationId(), rewrittenQuery);
         };
 
         conversationMemory.add(conversationId, List.of(ConversationMessage.user(question), ConversationMessage.assistant(answer.content())));
@@ -131,25 +132,25 @@ class ChatService implements QuestionAsking {
         return rewrittenQuery;
     }
 
-    private Answer answerSpecificQuestion(final KnowledgeBaseId knowledgeBaseId, final String question) {
+    private Answer answerSpecificQuestion(final KnowledgeBaseId knowledgeBaseId, final ConversationId conversationId, final String question) {
         final List<VectorSearchResult> results = knowledgeStore.search(new VectorQuery(question, knowledgeBaseId));
 
         LOGGER.debug("Specific question retrieval | resultCount={}", results.size());
 
         if (results.isEmpty()) {
-            return createFallbackAnswer();
+            return createFallbackAnswer(conversationId);
         }
 
         final String builtContext = context.build(results);
 
         if (builtContext.isBlank()) {
-            return createFallbackAnswer();
+            return createFallbackAnswer(conversationId);
         }
 
-        return Answer.of(llm.generate(promptFactory.system(), promptFactory.specificQuestion(question, builtContext)));
+        return Answer.of(llm.generate(promptFactory.system(), promptFactory.specificQuestion(question, builtContext)), conversationId);
     }
 
-    private Answer answerDocumentWideQuestion(final KnowledgeBaseId knowledgeBaseId, final String question) {
+    private Answer answerDocumentWideQuestion(final KnowledgeBaseId knowledgeBaseId, final ConversationId conversationId, final String question) {
         final List<DocumentChunk> chunks = documentContentReader.readAll(knowledgeBaseId)
                 .stream()
                 .sorted(Comparator.comparing(this::extractDocumentId).thenComparingInt(this::extractPageNumber).thenComparingInt(this::extractChunkOrder))
@@ -158,7 +159,7 @@ class ChatService implements QuestionAsking {
         LOGGER.debug("Document-wide processing | chunkCount={}", chunks.size());
 
         if (chunks.isEmpty()) {
-            return createFallbackAnswer();
+            return createFallbackAnswer(conversationId);
         }
 
         final List<String> windows = context.buildWindows(chunks);
@@ -166,13 +167,13 @@ class ChatService implements QuestionAsking {
         LOGGER.debug("Document-wide processing | windowCount={}", windows.size());
 
         if (windows.isEmpty()) {
-            return createFallbackAnswer();
+            return createFallbackAnswer(conversationId);
         }
 
         if (windows.size() == 1) {
             LOGGER.debug("Document-wide processing | using single-window optimization");
 
-            return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, windows)));
+            return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, windows)), conversationId);
         }
 
         final List<String> analyses = windows.stream()
@@ -183,10 +184,10 @@ class ChatService implements QuestionAsking {
         LOGGER.debug("Document-wide processing | analysisCount={}", analyses.size());
 
         if (analyses.isEmpty()) {
-            return createFallbackAnswer();
+            return createFallbackAnswer(conversationId);
         }
 
-        return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, analyses)));
+        return Answer.of(llm.generate(promptFactory.system(), promptFactory.documentWide(question, analyses)), conversationId);
     }
 
     private String analyzeDocumentWindow(final String question, final String context) {
@@ -241,7 +242,7 @@ class ChatService implements QuestionAsking {
         return Integer.MAX_VALUE;
     }
 
-    private Answer createFallbackAnswer() {
-        return Answer.of(UNKNOWN_ANSWER);
+    private Answer createFallbackAnswer(final ConversationId conversationId) {
+        return Answer.of(UNKNOWN_ANSWER, conversationId);
     }
 }

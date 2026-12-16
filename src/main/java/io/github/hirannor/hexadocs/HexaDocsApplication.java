@@ -2,7 +2,7 @@
 package io.github.hirannor.hexadocs;
 
 import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfiguration;
-import io.github.hirannor.hexadocs.adapter.chat.RuleBasedQueryClassifierConfiguration;
+import io.github.hirannor.hexadocs.adapter.classification.RuleBasedQueryClassifierConfiguration;
 import io.github.hirannor.hexadocs.adapter.chunking.nlp.NlpTextChunkerConfiguration;
 import io.github.hirannor.hexadocs.adapter.extraction.pdf.HybridPdfTextExtractionConfiguration;
 import io.github.hirannor.hexadocs.adapter.file.localfilesystem.LocalFileSystemDocumentStorageConfiguration;

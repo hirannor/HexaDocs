@@ -1,0 +1,16 @@
+async function request(path, options = {}) {
+    const response = await fetch(path, options);
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return response.json();
+}
+
+const json = body => ({method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+const conversations = id => `/api/conversations?${new URLSearchParams({knowledgeBaseId: id})}`;
+export const api = {
+    knowledgeBases: () => request('/api/knowledge-bases'),
+    createKnowledgeBase: name => request('/api/knowledge-bases', json({name})),
+    conversations: id => request(conversations(id)),
+    createConversation: (id, title) => request(conversations(id), json({title})),
+    messages: id => request(`/api/conversations/${encodeURIComponent(id)}/messages`),
+    upload: data => request('/api/documents/upload', {method: 'POST', body: data})
+};

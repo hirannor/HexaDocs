@@ -91,42 +91,47 @@ The architecture separates business logic from infrastructure concerns, allowing
 | `adapter` | Inbound and outbound implementations connecting the application core to external technologies |
 | `infrastructure` | Shared abstractions, reusable building blocks, and cross-cutting technical foundations |
 
-External technologies such as Ollama, PostgreSQL, RabbitMQ, and Tesseract are integrated through adapters.
-
 ```mermaid
 flowchart TB
     UI[Web UI]
+    RABBIT_IN[RabbitMQ]
 
     subgraph Inbound["Inbound Adapters"]
         REST[REST]
-        WS[WebSocket]
+        CONSUMER[Message Consumer]
     end
 
     subgraph Core["Application Core"]
-        UC[Inbound Ports / Use Cases]
+        EVENTS[Spring Event Bus]
+        HANDLER[Event Handlers]
+        UC[Use Cases]
         APP[Application Services]
         DOM[Domain Model]
         PORTS[Outbound Ports]
 
+        EVENTS --> HANDLER
+        HANDLER --> UC
         UC --> APP
         APP --> DOM
         APP --> PORTS
     end
 
     subgraph Outbound["Outbound Adapters"]
-        AI["AI / Spring AI"]
-        NLP["Chunking / NLP"]
-        PDF["Extraction / PDF"]
-        FILE["File / Local File System"]
-        MSG[Messaging]
+        AI[Spring AI]
+        NLP[NLP Chunking]
+        PDF[PDF Extraction]
+        FILE[File Storage]
+        MSG[Message Publisher]
         DB[Persistence]
-        CHAT["Chat / Query Classifier"]
+        CLASSIFICATION[Query Classifier]
+        WS[WebSocket]
     end
 
     UI --> REST
-    UI --> WS
     REST --> UC
-    WS --> UC
+
+    RABBIT_IN --> CONSUMER
+    CONSUMER --> EVENTS
 
     PORTS --- AI
     PORTS --- NLP
@@ -134,16 +139,33 @@ flowchart TB
     PORTS --- FILE
     PORTS --- MSG
     PORTS --- DB
-    PORTS --- CHAT
+    PORTS --- CLASSIFICATION
+    PORTS --- WS
 
     AI --> OLLAMA[Ollama]
     AI --> VECTOR[(pgvector)]
+    NLP --> ICU[ICU4J / JTokkit]
     PDF --> PDFBOX[Apache PDFBox]
     PDF --> OCR[Tesseract OCR]
-    NLP --> ICU[ICU4J / JTokkit]
     FILE --> FS[(File System)]
-    MSG --> RABBIT[RabbitMQ]
+    MSG --> RABBIT_OUT[RabbitMQ]
     DB --> PG[(PostgreSQL)]
+    WS --> UI_OUT[Web UI]
+
+    classDef inbound fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
+    classDef core fill:#3b2d63,stroke:#a78bfa,color:#ffffff
+    classDef outbound fill:#164e3e,stroke:#34d399,color:#ffffff
+    classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
+
+    class REST,CONSUMER inbound
+    class EVENTS,HANDLER,UC,APP,DOM,PORTS core
+    class AI,NLP,PDF,FILE,MSG,DB,CLASSIFICATION,WS outbound
+    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,VECTOR,ICU,PDFBOX,OCR,FS,PG external
+
+    style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
+    style Core fill:#251d38,stroke:#a78bfa,color:#ffffff
+    style Outbound fill:#142e26,stroke:#34d399,color:#ffffff
+
 ```
 
 ---
@@ -432,6 +454,18 @@ $env:TESSDATA_PREFIX = "C:\Program Files\Tesseract-OCR\tessdata"
 ```
 
 The installed language data must match the OCR languages configured in the application.
+
+---
+
+## 🧪 RAG Evaluation
+
+HexaDocs includes a synthetic technical manual and a
+reproducible evaluation suite for testing retrieval quality,
+conversational reasoning, document-wide analysis,
+hallucination prevention, and inference performance.
+
+- [RAG Evaluation Guide](docs/RAG-EVALUATION.md)
+- [Sample Test Document](docs/hexadocs_rag_test.pdf)
 
 ---
 

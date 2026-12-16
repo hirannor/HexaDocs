@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.chat;
+package io.github.hirannor.hexadocs.adapter.classification;
 
 import io.github.hirannor.hexadocs.application.chat.port.query.classifier.QueryClassifier;
 import io.github.hirannor.hexadocs.application.chat.port.query.classifier.QueryType;

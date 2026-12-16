@@ -1,10 +1,9 @@
-
 services:
   postgres:
     image: pgvector/pgvector:pg14
     restart: unless-stopped
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "${POSTGRES_PORT:-5342}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -22,7 +21,7 @@ services:
     image: rabbitmq:3-management
     restart: unless-stopped
     ports:
-      - "5672:5672"
+      - "${RABBITMQ_PORT:-5672}:5672"
       - "15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
@@ -42,39 +41,39 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     environment:
-      OLLAMA_KEEP_ALIVE: 10m
-      OLLAMA_NUM_PARALLEL: 1
-      OLLAMA_CONTEXT_LENGTH: 8192
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-10m}
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
 
   ollama-init:
     image: curlimages/curl:latest
     depends_on:
       - ollama
+    environment:
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:14b}
+      QUERY_REWRITER_MODEL: ${QUERY_REWRITER_MODEL:-mistral}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
     entrypoint:
       - /bin/sh
       - -ec
       - |
         echo 'Waiting for Ollama...'
+
         until curl -fsS http://ollama:11434/api/tags > /dev/null; do
           sleep 2
         done
 
-        echo 'Pulling mistral...'
-        curl -fsS http://ollama:11434/api/pull \
-          -H 'Content-Type: application/json' \
-          -d '{"model":"mistral","stream":false}'
+        for model in "$${CHAT_MODEL}" "$${QUERY_REWRITER_MODEL}" "$${EMBEDDING_MODEL}"; do
+          echo "Pulling $${model}..."
 
-        echo 'Pulling qwen2.5:14b...'
-        curl -fsS http://ollama:11434/api/pull \
-          -H 'Content-Type: application/json' \
-          -d '{"model":"qwen2.5:14b","stream":false}'
+          curl -fsS http://ollama:11434/api/pull \
+            -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$${model}\",\"stream\":false}"
 
-        echo 'Pulling nomic-embed-text...'
-        curl -fsS http://ollama:11434/api/pull \
-          -H 'Content-Type: application/json' \
-          -d '{"model":"nomic-embed-text","stream":false}'
+          echo
+        done
 
-        echo 'Models preloaded'
+        echo 'Models provisioned successfully'
 
   app:
     build:
@@ -83,20 +82,22 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+    env_file:
+      - .env
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      OLLAMA_BASE_URL: http://ollama:11434
 
-      SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
-
-      SPRING_AI_OLLAMA_BASE_URL: http://ollama:11434
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:14b}
+      QUERY_REWRITER_MODEL: ${QUERY_REWRITER_MODEL:-mistral}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      DOCUMENT_STORAGE_PATH: ${DOCUMENT_STORAGE_PATH:-/storage/documents}
 
     volumes:
-      - documents_data:/storage/documents
+      - documents_data:${DOCUMENT_STORAGE_PATH:-/storage/documents}
 
     depends_on:
       postgres:

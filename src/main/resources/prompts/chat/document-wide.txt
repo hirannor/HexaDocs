@@ -11,8 +11,11 @@ Requirements:
 - Preserve important facts, conditions, exceptions, and limitations.
 - Include only claims supported by the evidence.
 - Organize the answer into clear sections when appropriate.
-- Cite each factual claim or group of related claims using the format [Source N].
-- Use only source identifiers present in the evidence.
+- Cite each factual claim or group of related claims using the format [Source N, Page P].
+- Preserve the original source identifiers and their corresponding page numbers from the evidence.
+- When a claim is supported by multiple sources, cite each relevant source separately.
+- If the page number is unknown, cite only [Source N].
+- Never renumber sources or invent source identifiers or page numbers.
 - If the evidence is incomplete, identify the relevant limitations.
 
 If the evidence contains no information that answers the question, respond exactly:

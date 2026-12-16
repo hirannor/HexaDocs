@@ -30,5 +30,8 @@ public enum PromptType {
      */
     QUERY_REWRITER_SYSTEM,
 
+    /**
+     * Answers a specific user question using relevant document context retrieved from the knowledge base.
+     */
     SPECIFIC_QUESTION
 }
