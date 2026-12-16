@@ -4,6 +4,7 @@ import io.github.hirannor.hexadocs.application.document.port.storage.document.Do
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentUploading;
 import io.github.hirannor.hexadocs.domain.document.*;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseRepository;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.slf4j.Logger;
@@ -38,8 +39,8 @@ class DocumentUploadService implements DocumentUploading {
         LOGGER.info("Uploading documentId | name={} | knowledgeBaseId={} | contentType={} | size={}", command.name(),
                 command.knowledgeBaseId().asText(), command.contentType(), content != null ? content.length : 0);
 
-        knowledgeBases.findById(command.knowledgeBaseId()).orElseThrow(() -> new IllegalStateException(
-                "Knowledge Base not found by id: " + command.knowledgeBaseId().asText()));
+        knowledgeBases.findById(command.knowledgeBaseId()).orElseThrow(() -> new KnowledgeBaseNotFound(
+                "Knowledge base not found with id " + command.knowledgeBaseId().asText()));
 
         final DocumentId id = DocumentId.generate();
 

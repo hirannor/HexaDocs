@@ -21,5 +21,8 @@ paths:
   - HTTP calls go only in `api.js` and UI guards in `validation.js`. State and DOM handling live in `workspace.js`, and STOMP code in `chat-client.js`.
   - Render server data with `textContent`, never `innerHTML`.
   - `validation.js` reads `kb.readyDocumentCount`, which the API doesn't return yet.
-- Error handling and validation don't exist: there is no `@RestControllerAdvice` and no `@Valid`, so errors become HTTP 500. Add them only when asked. In that case, use one advice in `adapter/web/rest` that maps `*NotFound` to 404 and `IllegalArgumentException` to 400.
+- Error handling: one `RestExceptionHandler` (`@RestControllerAdvice` extending `ResponseEntityExceptionHandler`) in `adapter/web/rest`. `ProblemDetail` (RFC 9457) is the only REST error representation; don't add custom error DTOs.
+  - Domain `*NotFound` → 404 (add new ones to the handler), `IllegalArgumentException` → 400, Spring MVC exceptions keep their framework status and headers, any other exception → 500 with a generic `detail` (the stack trace is only logged).
+  - Domain exceptions carry no HTTP concepts. A dedicated 415 mapping is deferred to the multi-format upload issue (#7). `@Valid` is not used yet.
+  - `api.js` reads `detail` from the error body and falls back to `Request failed (<status>)` for empty or non-JSON bodies.
 - Planned (ROADMAP Phase 1): uploads become multi-format. The PDF-only checks here and in `validation.js` and `workspace.html` will need to change along with the backend MIME detection.
