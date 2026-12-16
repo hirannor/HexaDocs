@@ -9,6 +9,7 @@ public class IngestionJobBuilder {
     private KnowledgeBaseId knowledgeBaseId;
     private JobStatus status;
     private String error;
+    private boolean textExtracted;
 
     public IngestionJobBuilder id(final IngestionJobId id) {
         this.id = id;
@@ -35,7 +36,12 @@ public class IngestionJobBuilder {
         return this;
     }
 
+    public IngestionJobBuilder textExtracted(final boolean textExtracted) {
+        this.textExtracted = textExtracted;
+        return this;
+    }
+
     public IngestionJob create() {
-        return new IngestionJob(id, documentId, knowledgeBaseId, status, error);
+        return new IngestionJob(id, documentId, knowledgeBaseId, status, error, textExtracted);
     }
 }

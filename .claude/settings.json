@@ -4,8 +4,8 @@
       "Read(./.env)",
       "Read(./.env.local)",
       "Read(./.env.*.local)",
-      "Read(./storage/**)",
-      "Read(./logs/**)"
+      "Read(/storage/**)",
+      "Read(/logs/**)"
     ]
   }
 }

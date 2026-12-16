@@ -36,6 +36,8 @@ public class IngestionJobModeller {
 
         Optional.ofNullable(domain.error()).ifPresent(entity::setError);
 
+        entity.setTextExtracted(domain.textExtracted());
+
         entity.setCreatedAt(Instant.now());
 
         return entity;

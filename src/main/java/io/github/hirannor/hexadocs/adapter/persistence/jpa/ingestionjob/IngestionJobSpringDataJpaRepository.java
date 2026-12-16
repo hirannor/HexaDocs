@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface IngestionJobSpringDataJpaRepository extends Repository<IngestionJobEntity, Long> {
-    IngestionJobEntity save(final IngestionJobEntity entity);
+    IngestionJobEntity saveAndFlush(final IngestionJobEntity entity);
 
     Optional<IngestionJobEntity> findByIngestionJobId(final String ingestionJobId);
 

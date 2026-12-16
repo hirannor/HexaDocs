@@ -4,17 +4,21 @@ import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.K
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorDocument;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorQuery;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorSearchResult;
+import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 @Component
 class SpringAiKnowledgeStore implements KnowledgeStore {
@@ -23,14 +27,25 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
 
     private static final String KNOWLEDGE_BASE_ID_METADATA_KEY = "knowledgeBaseId";
 
+    private static final String DOCUMENT_ID_METADATA_KEY = "documentId";
+
+    private static final String REMOVE_OBSOLETE_SQL = """
+            DELETE FROM vector_store
+            WHERE metadata ->> ? = ?
+              AND NOT (id = ANY (?))
+            """;
+
     private final VectorStore store;
+    private final JdbcTemplate jdbcTemplate;
     private final Bm25Search bm25Search;
     private final ReciprocalRankFusion rankFusion;
     private final SpringAiConfigurationProperties.RetrievalProperties retrievalProperties;
     private final SpringAiConfigurationProperties.EmbeddingProperties embeddingProperties;
 
-    SpringAiKnowledgeStore(final VectorStore store, final Bm25Search bm25Search, final ReciprocalRankFusion rankFusion, final SpringAiConfigurationProperties properties) {
+    SpringAiKnowledgeStore(final VectorStore store, final JdbcTemplate jdbcTemplate, final Bm25Search bm25Search,
+                           final ReciprocalRankFusion rankFusion, final SpringAiConfigurationProperties properties) {
         this.store = store;
+        this.jdbcTemplate = jdbcTemplate;
         this.bm25Search = bm25Search;
         this.rankFusion = rankFusion;
         this.retrievalProperties = properties.chat().retrieval();
@@ -50,6 +65,20 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
         LOGGER.debug("Storing {} vector documents", springDocuments.size());
 
         store.add(springDocuments);
+    }
+
+    @Override
+    public void removeObsolete(final DocumentId documentId, final Set<String> currentIds) {
+        final Object[] keep = currentIds.stream().map(UUID::fromString).toArray();
+
+        final int removed = jdbcTemplate.update(REMOVE_OBSOLETE_SQL, statement -> {
+            statement.setString(1, DOCUMENT_ID_METADATA_KEY);
+            statement.setString(2, documentId.asText());
+            statement.setArray(3, statement.getConnection().createArrayOf("uuid", keep));
+        });
+
+        LOGGER.info("Obsolete vectors removed | documentId={} | kept={} | removed={}", documentId.asText(),
+                currentIds.size(), removed);
     }
 
     @Override

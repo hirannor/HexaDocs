@@ -14,6 +14,8 @@ public interface IngestionJobStarting {
      * @param command the command containing the information required
      *                to start the ingestion job
      * @return the identifier of the started ingestion job
+     * @throws io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobAlreadyExists if the document already
+     *                                                                                    has an ingestion job
      */
     IngestionJobId start(final StartIngestionJob command);
 }

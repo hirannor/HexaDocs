@@ -22,7 +22,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 class DocumentVectorIndexingService implements DocumentVectorIndexing {
@@ -81,7 +83,7 @@ class DocumentVectorIndexingService implements DocumentVectorIndexing {
 
             final List<List<Chunk>> batches = batch(chunks, BATCH_SIZE);
 
-            int totalStored = 0;
+            final Set<String> storedIds = new HashSet<>();
 
             for (final List<Chunk> batch : batches) {
 
@@ -89,8 +91,13 @@ class DocumentVectorIndexingService implements DocumentVectorIndexing {
 
                 knowledgeStore.store(vectorDocuments);
 
-                totalStored += vectorDocuments.size();
+                vectorDocuments.forEach(vectorDocument -> storedIds.add(vectorDocument.id()));
             }
+
+            // Only after the full new chunk set is stored, so a failure never leaves the document without vectors.
+            knowledgeStore.removeObsolete(documentId, storedIds);
+
+            final int totalStored = storedIds.size();
 
             LOGGER.info("Vector indexing completed | documentId={} | storedVectors={}", documentId.asText(),
                     totalStored);

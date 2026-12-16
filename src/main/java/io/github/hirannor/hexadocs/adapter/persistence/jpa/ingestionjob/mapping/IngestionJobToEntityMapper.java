@@ -25,6 +25,7 @@ public class IngestionJobToEntityMapper implements Function<IngestionJob, Ingest
         entity.setKnowledgeBaseId(job.knowledgeBaseId().asText());
 
         entity.setStatus(statusMapper.apply(job.status()));
+        entity.setTextExtracted(job.textExtracted());
 
         return entity;
     }
