@@ -15,7 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.AbstractJavaTypeMapper;
+import org.springframework.amqp.support.converter.DefaultJacksonJavaTypeMapper;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.stereotype.Component;
 
@@ -83,7 +83,7 @@ class RabbitMqMessagePublisher implements MessagePublisher {
                 messageConverter.toMessage(message, new MessageProperties());
 
         final String type = converted.getMessageProperties()
-                .getHeader(AbstractJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME);
+                .getHeader(DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME);
         final String payload = new String(converted.getBody(), StandardCharsets.UTF_8);
 
         if (outbox.append(messageId, type, payload, Instant.now())) {

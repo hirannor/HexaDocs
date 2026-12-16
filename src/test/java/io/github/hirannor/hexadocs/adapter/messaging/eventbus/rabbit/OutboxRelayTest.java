@@ -16,7 +16,7 @@ import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.AbstractJavaTypeMapper;
+import org.springframework.amqp.support.converter.DefaultJacksonJavaTypeMapper;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -177,7 +177,7 @@ class OutboxRelayTest {
         final MessageProperties properties = sent.getValue().getMessageProperties();
         assertThat(properties.getMessageId()).isEqualTo(event.id().asText());
         assertThat(correlation.getValue().getId()).isEqualTo(event.id().asText());
-        assertThat((String) properties.getHeader(AbstractJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME))
+        assertThat((String) properties.getHeader(DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME))
                 .isEqualTo(DocumentRegistered.class.getName());
         assertThat(converter.fromMessage(sent.getValue())).isEqualTo(event);
     }
