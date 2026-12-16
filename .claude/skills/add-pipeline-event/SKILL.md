@@ -14,10 +14,13 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Success shape: `record XDone(MessageId id, IngestionJobId ingestionJobId, DocumentId …, KnowledgeBaseId …) implements ApplicationEvent` with `static record(..)`.
    - Failure shape: `record XFailed(MessageId id, IngestionJobId ingestionJobId, String error)`.
    - Put application events in `application/<ctx>/service/`. Use `DomainEvent` only when an aggregate raises the event through `addEvent`.
-2. **Register for RabbitMQ.** Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it and the message is rejected after retries.
+2. **Register for RabbitMQ.**
+   - Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it and the message is rejected after retries.
+   - Add each new ingestion event class to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. That way it goes through the transactional outbox: stored through `OutboxRepository` with the producing transaction, then relayed with publisher confirms instead of being sent directly. Delivery is at-least-once, so the consumer must be idempotent. Only non-ingestion events (knowledge base, chat) stay out of the set.
 3. **Command and use case.** Add `record DoX(CommandId id, IngestionJobId ingestionJobId, …) implements Command` with `issue(..)`, and a use-case interface (nominalized name, Javadoc) in `usecase/`.
 4. **Stage service.**
    - Package-private `@Service` that loads its inputs through ports and publishes `XDone` via `MessagePublisher`.
+   - Run slow work (OCR, parsing, LLM or embedding calls) outside any database transaction. Write the stage's result and publish `XDone` in one short transaction, so both commit or roll back together (see `DocumentTextExtractionService`). Publish `XFailed` only after that transaction has rolled back.
    - **Failure-event contract (unchanged):** a stage failure never escapes. It always becomes `XFailed.record(jobId, message)`.
    - **Catch once, at the stage boundary** (the use-case method body), with `catch (Exception)`. Never catch `Throwable` or `Error`. Don't add inner catch blocks in helpers or adapters just to swallow errors. Let them throw specific exceptions instead of returning null or empty values, so the job's `ERROR` says what went wrong.
    - **In the catch block:**

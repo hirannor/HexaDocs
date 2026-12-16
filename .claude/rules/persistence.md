@@ -12,6 +12,12 @@ paths:
   - BIGINT surrogate key from a `@SequenceGenerator` (`ALLOCATION_SIZE = 5`).
   - Business id column `VARCHAR(64)`, unique, not null.
   - `@Enumerated(STRING)` on an `XEntity` mirror enum, mapped to the domain enum with an exhaustive `switch`.
+  - Exception: `outbox/OutboxMessageEntity` maps `@Id` without `@GeneratedValue`. Its rows are inserted only by a native `INSERT … ON CONFLICT DO NOTHING` that takes the id from `nextval('outbox_message_seq')`, so Hibernate never generates ids for it. This is intentional. Don't add a generator, and don't insert it with `save`.
+- Queries:
+  - Prefer derived queries and JPQL.
+  - Native queries are allowed for PostgreSQL-specific operations (`ON CONFLICT`, `FOR UPDATE SKIP LOCKED`), with a Javadoc saying why.
+  - Update loaded rows by dirty checking on managed entities within the caller's transaction.
+- Repository interfaces of shared technical concerns (the transactional outbox) live in `infrastructure/` (`infrastructure/messaging/outbox/OutboxRepository`), not in `domain/`. The JPA adapter implements them. Other adapters depend only on the interface.
 - Repository naming:
   - `Jpa<Agg>Repository` is the package-private `@Repository` that implements the domain repository.
   - `<Agg>SpringDataJpaRepository extends Repository<Entity, Long>` declares its methods explicitly.

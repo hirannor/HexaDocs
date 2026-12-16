@@ -6,13 +6,23 @@ import io.github.hirannor.hexadocs.application.document.port.storage.document.Do
 import io.github.hirannor.hexadocs.application.document.port.storage.documenttext.DocumentTextStorage;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentTextExtracting;
 import io.github.hirannor.hexadocs.application.document.usecase.ExtractDocumentText;
+import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
+/**
+ * Extracts the text of a document. Loading the file, PDF parsing and OCR run without a database transaction. Only
+ * the result is written, in one short transaction: the page texts, the job's text-extraction progress and the
+ * {@link DocumentTextExtracted} event commit or roll back together. A failure event is published only after that
+ * transaction has rolled back, in a transaction of its own.
+ */
 @Service
 class DocumentTextExtractionService implements DocumentTextExtracting {
     private static final Logger LOGGER = LoggerFactory.getLogger(DocumentTextExtractionService.class);
@@ -21,13 +31,19 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
     private final TextExtractor extractor;
     private final DocumentTextStorage documentTextStorage;
     private final MessagePublisher messages;
+    private final IngestionJobProgressRecording ingestionJobProgress;
+    private final TransactionOperations transactions;
 
     DocumentTextExtractionService(final DocumentStorage storage, final TextExtractor extractor,
-                                  final MessagePublisher messages, final DocumentTextStorage documentTextStorage) {
+                                  final MessagePublisher messages, final DocumentTextStorage documentTextStorage,
+                                  final IngestionJobProgressRecording ingestionJobProgress,
+                                  final PlatformTransactionManager transactionManager) {
         this.storage = storage;
         this.extractor = extractor;
         this.messages = messages;
         this.documentTextStorage = documentTextStorage;
+        this.ingestionJobProgress = ingestionJobProgress;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Override
@@ -67,13 +83,17 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
             LOGGER.info("Saving extracted pages | documentId={} | " + "pageCount={} | totalCharacters={}",
                     command.documentId(), pages.size(), totalCharacters);
 
-            documentTextStorage.save(command.documentId(), pages);
+            transactions.executeWithoutResult(status -> {
+                documentTextStorage.save(command.documentId(), pages);
 
-            LOGGER.info("Publishing DocumentTextExtracted event | " + "documentId={} | ingestionJobId={}",
-                    command.documentId(), command.ingestionJobId());
+                ingestionJobProgress.markTextExtracted(command.ingestionJobId());
 
-            messages.publish(DocumentTextExtracted.record(command.ingestionJobId(), command.documentId(),
-                    command.knowledgeBaseId()));
+                LOGGER.info("Publishing DocumentTextExtracted event | " + "documentId={} | ingestionJobId={}",
+                        command.documentId(), command.ingestionJobId());
+
+                messages.publish(DocumentTextExtracted.record(command.ingestionJobId(), command.documentId(),
+                        command.knowledgeBaseId()));
+            });
 
             LOGGER.info("Document text extraction completed successfully | " + "documentId={}", command.documentId());
 

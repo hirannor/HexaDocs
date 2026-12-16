@@ -32,14 +32,23 @@ Dependency direction: `adapter → application → domain`. All layers may use `
 - `application/<ctx>/service/`: package-private `@Service` implementations and application events
 - `application/ingestionpipeline/`, `application/chat/event/`: `@EventListener` orchestration
 - `adapter/<kind>/<impl>/`: inbound adapters (REST, WebSocket, GUI, Rabbit listener) and outbound adapters (ai, persistence, messaging, extraction, chunking, classification, file)
-- `infrastructure/`: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`
+- `infrastructure/`: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`, and `messaging/outbox/` (`OutboxRepository`, `OutboxMessage`)
+- Repository interfaces for **shared technical concerns** (such as the outbox) belong in `infrastructure`, not in `domain` (business aggregates) or `application` (use-case ports). They have no aggregate, events or use case.
+- Adapters depend on interfaces, never on another adapter's classes. The RabbitMQ adapter uses `OutboxRepository`, and the JPA adapter implements it in `adapter/persistence/jpa/outbox/`.
 
 ## Wiring (non-obvious)
 - The root component scan **excludes `adapter..*`**. A new adapter needs three things: an `XConfiguration` (`@Configuration @ComponentScan @ConditionalOnProperty("adapter.<kind>" = "<impl>")`), an entry in `@Import` on `HexaDocsApplication`, and a selector under `adapter:` in `application.yaml`.
 - DataSource, JPA and Liquibase autoconfiguration are excluded. `JpaPersistenceConfiguration` builds them.
+- The RabbitMQ messaging adapter needs an `OutboxRepository` bean, which the JPA persistence adapter (`adapter.persistence=spring-data-jpa`) provides.
 
 ## Event flow
 Services publish through `MessagePublisher`. Messages go to RabbitMQ (one exchange and queue, routing key `messages`), then `RabbitMqMessageListener` hands them to Spring's `ApplicationEventPublisher`, which calls the `@EventListener`s.
+- Ingestion events go through a transactional outbox (`HEX_OUTBOX_MESSAGES`):
+  - `publish` appends through `OutboxRepository` in the caller's transaction, or in its own short transaction if there is none.
+  - `OutboxRelay` claims rows (`SKIP LOCKED`), sends them with publisher confirms and retries with backoff. `OutboxCleanup` deletes published rows after the retention.
+  - Delivery is at-least-once, so consumers must stay idempotent.
+- A new ingestion event type **must** be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. Unlisted types (`KnowledgeBaseCreated`, `AnswerGenerated`) are sent directly.
+- Respect the outbox transaction boundaries. Keep OCR, parsing and embedding calls outside database transactions. Write a stage's result and its success event in one short transaction (see `DocumentTextExtractionService`). Publish a `*Failed` event only after that transaction has rolled back.
 Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | …Failed → DocumentVectorIndexed | …Failed → job COMPLETED/FAILED`.
 - A new event type's package **must** be added to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
 - Pipeline-stage services catch exceptions and publish a `*Failed` event instead of throwing.

@@ -14,7 +14,8 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - **Don't widen an existing port** to fit one adapter.
    - **Add a new port only when justified**, for example when fitting the existing one would need framework types, unrelated parameters, or a change of meaning that affects current callers. State the reason in the summary or PR.
    - **A new port** is a public interface with Javadoc in `application/<ctx>/port/<concern>/`. Use only domain or application types in its signature (records for DTOs), with no framework types.
-2. **Adapter.** Create `adapter/<kind>/<impl>/<Impl><PortName>.java` as a package-private `@Component` with a package-private constructor and constructor injection. Framework types stay inside this package.
+   - **Shared technical concern used between adapters** (not a business capability): put the interface in `infrastructure/<concern>/` instead. For example, the RabbitMQ adapter stores outbox messages through `infrastructure/messaging/outbox/OutboxRepository`, which the JPA adapter implements.
+2. **Adapter.** Create `adapter/<kind>/<impl>/<Impl><PortName>.java` as a package-private `@Component` with a package-private constructor and constructor injection. Framework types stay inside this package. An adapter never imports another adapter's classes. When it needs something another adapter provides, inject an interface from `application` or `infrastructure`.
 3. **Configuration.** Create `<Impl>Configuration` in the same package:
    `@Configuration @ComponentScan @ConditionalOnProperty(value = "adapter.<kind>", havingValue = "<impl>")`.
    Add `@EnableConfigurationProperties(<Impl>Properties.class)` if the adapter has settings. Properties classes are records, validated in the compact constructor; JavaBeans also exist in the codebase.

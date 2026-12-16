@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- Transactional outbox for ingestion events. A row is written in the producing transaction and relayed to
+         RabbitMQ afterwards. PUBLISHED_AT is null while the row is pending. ID (from outbox_message_seq) is the
+         relay order. -->
+    <changeSet id="010-create-outbox-messages" author="hirannor">
+        <createTable tableName="HEX_OUTBOX_MESSAGES">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="MESSAGE_ID" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="UK_OUTBOX_MESSAGE_ID"/>
+            </column>
+
+            <column name="MESSAGE_TYPE" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="PAYLOAD" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="CREATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="PUBLISHED_AT" type="TIMESTAMP">
+                <constraints nullable="true"/>
+            </column>
+
+            <column name="ATTEMPTS" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="NEXT_ATTEMPT_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LAST_ERROR" type="VARCHAR(1000)">
+                <constraints nullable="true"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="HEX_OUTBOX_MESSAGES" indexName="IDX_OUTBOX_PUBLISHED_AT">
+            <column name="PUBLISHED_AT"/>
+        </createIndex>
+
+        <sql>CREATE INDEX IDX_OUTBOX_PENDING ON HEX_OUTBOX_MESSAGES (ID) WHERE PUBLISHED_AT IS NULL</sql>
+
+        <createSequence
+                sequenceName="outbox_message_seq"
+                startValue="1"
+                incrementBy="5"/>
+
+    </changeSet>
+</databaseChangeLog>

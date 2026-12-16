@@ -10,15 +10,20 @@ Reference: `domain/ingestionjob/`, `adapter/persistence/jpa/ingestionjob/`, `src
 These steps are the current default. If one doesn't fit, deviate deliberately and say why. Keep the dependency direction and the port boundaries. The hard rules stay: never modify an applied changeset, entity and changeset must match (`validate`), and money is calculated in SQL.
 
 1. **Domain.** In `domain/<agg>/` add the aggregate (`extends AggregateRoot`), `XId`, builder, commands and events (see `.claude/rules/domain.md`). Add a repository interface `XRepository` with `save`, `findById → Optional` and the needed `findBy…` methods, using domain types only.
+   - **Shared technical table instead of a business aggregate** (reference: the transactional outbox): there is no aggregate, event or use case. Put a public `XRepository` interface with Javadoc, plus its record, in `infrastructure/<concern>/`, for example `infrastructure/messaging/outbox/OutboxRepository`. Its methods are the technical operations the table needs, not `save`/`findById`. Adapters that use it depend on this interface, never on the JPA adapter.
 2. **Entity.** In `adapter/persistence/jpa/<agg>/`, create `XEntity`, following the existing table conventions by default:
    - `@Table(name = "HEX_<PLURAL>")`
    - `Long id` from `@SequenceGenerator(sequenceName = "<agg>_seq", allocationSize = 5)`
    - unique business id column `VARCHAR(64)`
    - upper-case column names; enums as `XEntity` mirrors with `@Enumerated(STRING)`
    - getters and setters, plus a no-arg constructor
+   - Exception: when rows are inserted only by native SQL that takes the id from `nextval('<x>_seq')` (as `OutboxMessageEntity` does), map the id with `@Id` and no `@GeneratedValue`, so Hibernate-generated and native ids are never mixed. Document the reason on the entity.
 3. **Spring Data.** Create `XSpringDataJpaRepository extends Repository<XEntity, Long>` and declare only the methods you need (`findByXId`, …).
+   - Prefer derived queries and JPQL (`@Modifying @Query` for bulk deletes and updates).
+   - Native queries are allowed where PostgreSQL-specific SQL is required, such as `INSERT … ON CONFLICT DO NOTHING` or `SELECT … FOR UPDATE SKIP LOCKED`. Give them a Javadoc saying why.
+   - To update loaded rows, prefer dirty checking on managed entities inside the caller's transaction over update queries.
 4. **Mapping.** In `mapping/`, add `XEntityToDomainMapper` and `XToEntityMapper` (`Function` classes, null-safe), plus `XModeller.applyChangesFrom(domain).to(entity)` if existing rows get updated. Map enums with an exhaustive `switch`.
-5. **Adapter repository.** Create `JpaXRepository`, a package-private `@Repository` that implements `XRepository` and creates its mappers with `new` in the constructor. Don't copy the inverted naming in `conversation/`.
+5. **Adapter repository.** Create `JpaXRepository`, a package-private `@Repository` that implements `XRepository` and creates its mappers with `new` in the constructor. Don't copy the inverted naming in `conversation/`. Add `@Transactional` (REQUIRED) when callers may run without a transaction and the methods modify data or rely on managed entities.
 6. **Liquibase.**
    - Create the next-numbered file `ddl/1.0.0/NNN-create-<things>.xml`: `changeSet id="NNN-create-<things>" author="hirannor"`, table, indexes, and a sequence with `incrementBy="5"`.
    - Include it in `bundle-init.xml`. Never modify an existing changeset.
