@@ -98,9 +98,14 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
             LOGGER.info("Document text extraction completed successfully | " + "documentId={}", command.documentId());
 
         } catch (final Exception e) {
-            LOGGER.error("Document text extraction failed | documentId={}", command.documentId(), e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
 
-            messages.publish(DocumentTextExtractionFailed.record(command.ingestionJobId(), e.getMessage()));
+            LOGGER.error("Document text extraction failed | ingestionJobId={} | documentId={}",
+                    command.ingestionJobId(), command.documentId(), e);
+
+            messages.publish(DocumentTextExtractionFailed.record(command.ingestionJobId(), FailureMessages.of(e)));
         }
     }
 }

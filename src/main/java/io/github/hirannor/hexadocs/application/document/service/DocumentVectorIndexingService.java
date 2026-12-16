@@ -107,9 +107,14 @@ class DocumentVectorIndexingService implements DocumentVectorIndexing {
 
         } catch (final Exception e) {
 
-            LOGGER.error("Vector indexing failed | documentId={}", documentId.asText(), e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
 
-            messages.publish(DocumentVectorIndexingFailed.record(command.ingestionJobId(), e.getMessage()));
+            LOGGER.error("Vector indexing failed | ingestionJobId={} | documentId={}", command.ingestionJobId(),
+                    documentId.asText(), e);
+
+            messages.publish(DocumentVectorIndexingFailed.record(command.ingestionJobId(), FailureMessages.of(e)));
         }
     }
 
