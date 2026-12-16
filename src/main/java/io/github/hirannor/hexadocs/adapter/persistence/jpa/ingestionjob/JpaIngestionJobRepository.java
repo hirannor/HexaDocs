@@ -6,6 +6,8 @@ import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
+import io.github.hirannor.hexadocs.domain.ingestionjob.JobStatus;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -64,5 +66,11 @@ class JpaIngestionJobRepository implements IngestionJobRepository {
     @Override
     public boolean existsByDocumentId(final DocumentId documentId) {
         return ingestionJobs.existsByDocumentId(documentId.asText());
+    }
+
+    @Override
+    public long countByKnowledgeBaseIdAndStatus(final KnowledgeBaseId knowledgeBaseId, final JobStatus status) {
+        return ingestionJobs.countByKnowledgeBaseIdAndStatus(knowledgeBaseId.asText(),
+                JobStatusEntity.valueOf(status.name()));
     }
 }

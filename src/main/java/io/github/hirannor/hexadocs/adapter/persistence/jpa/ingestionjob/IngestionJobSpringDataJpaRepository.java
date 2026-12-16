@@ -42,4 +42,6 @@ public interface IngestionJobSpringDataJpaRepository extends Repository<Ingestio
                                                   @Param("limit") final int limit);
 
     boolean existsByDocumentId(final String documentId);
+
+    long countByKnowledgeBaseIdAndStatus(final String knowledgeBaseId, final JobStatusEntity status);
 }

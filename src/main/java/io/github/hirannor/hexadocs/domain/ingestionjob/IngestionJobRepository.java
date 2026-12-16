@@ -1,6 +1,7 @@
 package io.github.hirannor.hexadocs.domain.ingestionjob;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 
 import java.time.Instant;
 import java.util.List;
@@ -38,4 +39,13 @@ public interface IngestionJobRepository {
     List<IngestionJob> findStalledForUpdate(final Instant cutoff, final int limit);
 
     boolean existsByDocumentId(final DocumentId documentId);
+
+    /**
+     * Counts the jobs of a knowledge base that are in the given status. A job belongs to exactly one document.
+     *
+     * @param knowledgeBaseId the knowledge base's identifier
+     * @param status          the status to count
+     * @return the number of matching jobs
+     */
+    long countByKnowledgeBaseIdAndStatus(final KnowledgeBaseId knowledgeBaseId, final JobStatus status);
 }

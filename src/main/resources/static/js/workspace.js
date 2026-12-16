@@ -114,8 +114,10 @@ async function loadBases() {
     try {
         const bases = await api.knowledgeBases();
         state.bases = bases;
+        if (state.kb) state.kb = bases.find(b => same(b.id, state.kb.id)) || state.kb;
         $('kb').replaceChildren(new Option('Select a knowledge base', ''), ...bases.map(b => new Option(b.name, b.id)));
         $('kb').value = state.kb ? idOf(state.kb.id) : '';
+        controls();
     } catch (error) {
         report('Could not load knowledge bases. Use Refresh collections to retry.', error);
     }

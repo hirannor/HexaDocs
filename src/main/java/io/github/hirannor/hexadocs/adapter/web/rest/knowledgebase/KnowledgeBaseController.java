@@ -3,6 +3,7 @@ package io.github.hirannor.hexadocs.adapter.web.rest.knowledgebase;
 import io.github.hirannor.hexadocs.adapter.web.rest.knowledgebase.mapping.KnowledgeBaseToResponseMapper;
 import io.github.hirannor.hexadocs.application.knowledgebase.usecase.KnowledgeBaseCreation;
 import io.github.hirannor.hexadocs.application.knowledgebase.usecase.KnowledgeBaseDisplaying;
+import io.github.hirannor.hexadocs.application.knowledgebase.usecase.KnowledgeBaseReadiness;
 import io.github.hirannor.hexadocs.domain.knowledgebase.CreateKnowledgeBase;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBase;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
@@ -23,12 +24,13 @@ class KnowledgeBaseController {
     private final KnowledgeBaseDisplaying knowledgeBaseDisplaying;
 
     KnowledgeBaseController(final KnowledgeBaseCreation knowledgeBaseCreation,
-            final KnowledgeBaseDisplaying knowledgeBaseDisplaying) {
+            final KnowledgeBaseDisplaying knowledgeBaseDisplaying,
+            final KnowledgeBaseReadiness knowledgeBaseReadiness) {
 
         this.knowledgeBaseCreation = knowledgeBaseCreation;
         this.knowledgeBaseDisplaying = knowledgeBaseDisplaying;
 
-        this.mapToResponse = new KnowledgeBaseToResponseMapper();
+        this.mapToResponse = new KnowledgeBaseToResponseMapper(knowledgeBaseReadiness);
     }
 
     @PostMapping
