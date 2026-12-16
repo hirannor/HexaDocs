@@ -24,6 +24,6 @@ public class IngestionJobEntityToDomainMapper implements Function<IngestionJobEn
         return IngestionJob.empty().id(IngestionJobId.from(entity.getIngestionJobId()))
                 .documentId(DocumentId.from(entity.getDocumentId()))
                 .kbId(KnowledgeBaseId.from(entity.getKnowledgeBaseId())).status(mapToDomain.apply(entity.status()))
-                .error(entity.error()).create();
+                .error(entity.error()).textExtracted(entity.isTextExtracted()).create();
     }
 }

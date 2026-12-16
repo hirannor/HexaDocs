@@ -24,7 +24,8 @@ public class IngestionJobEntity {
     private String ingestionJobId;
 
     @Column(name = "DOCUMENT_ID",
-            nullable = false)
+            nullable = false,
+            unique = true)
     private String documentId;
 
     @Column(name = "KNOWLEDGE_BASE_ID",
@@ -38,6 +39,10 @@ public class IngestionJobEntity {
 
     @Column(name = "ERROR")
     private String error;
+
+    @Column(name = "TEXT_EXTRACTED",
+            nullable = false)
+    private boolean textExtracted;
 
     @Column(name = "CREATED_AT",
             nullable = false)
@@ -92,6 +97,14 @@ public class IngestionJobEntity {
 
     public void setError(final String error) {
         this.error = error;
+    }
+
+    public boolean isTextExtracted() {
+        return textExtracted;
+    }
+
+    public void setTextExtracted(final boolean textExtracted) {
+        this.textExtracted = textExtracted;
     }
 
     public Instant createdAt() {

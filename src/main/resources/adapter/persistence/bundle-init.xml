@@ -11,5 +11,7 @@
     <include file="/adapter/persistence/ddl/1.0.0/005-create-conversation-history.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/006-create-vector-store.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/007-enable-bm25-search.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/008-add-ingestion-job-document-unique.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/009-add-ingestion-job-text-extracted.xml"/>
 
 </databaseChangeLog>

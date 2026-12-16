@@ -5,7 +5,6 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 public record VectorDocument(String id, String chunkId, String chunkHash, int chunkOrder, DocumentId documentId,
                              KnowledgeBaseId knowledgeBaseId, String content, Map<String, Object> metadata) {
@@ -17,7 +16,7 @@ public record VectorDocument(String id, String chunkId, String chunkHash, int ch
     public static final class Builder {
 
         private final Map<String, Object> metadata = new HashMap<>();
-        private String id = UUID.randomUUID().toString();
+        private String id;
         private String chunkId;
         private String chunkHash;
         private Integer chunkOrder;

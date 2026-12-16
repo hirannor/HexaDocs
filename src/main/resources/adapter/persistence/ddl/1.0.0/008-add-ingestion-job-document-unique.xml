@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- One ingestion job per document across all statuses, so a redelivered DocumentRegistered can never
+         create a second job. The unique constraint's index replaces IDX_JOB_DOC. -->
+    <changeSet id="008-add-ingestion-job-document-unique" author="hirannor">
+        <dropIndex tableName="HEX_INGESTION_JOBS" indexName="IDX_JOB_DOC"/>
+
+        <addUniqueConstraint
+                tableName="HEX_INGESTION_JOBS"
+                columnNames="DOCUMENT_ID"
+                constraintName="UK_INGESTION_JOB_DOCUMENT"/>
+    </changeSet>
+
+</databaseChangeLog>

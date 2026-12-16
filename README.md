@@ -71,6 +71,9 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - RabbitMQ-based asynchronous messaging
 - Decoupled document ingestion and embedding workflows
 - Event-driven communication between processing stages
+- Idempotent ingestion consumers: redelivered events never create a second job per document, re-run a finished
+  job or change its final status, and re-indexing replaces a document's vectors (deterministic vector ids) and
+  removes obsolete chunks
 
 ### 🔒 Local and Cloud Processing
 

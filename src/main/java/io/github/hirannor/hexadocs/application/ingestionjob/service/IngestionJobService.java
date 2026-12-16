@@ -2,9 +2,12 @@ package io.github.hirannor.hexadocs.application.ingestionjob.service;
 
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestionJob;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
+import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
+import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobStarting;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
+import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobAlreadyExists;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.StartIngestionJob;
@@ -15,9 +18,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 @Service
 @Transactional(propagation = Propagation.REQUIRES_NEW)
-class IngestionJobService implements IngestionJobStarting, IngestionJobCompleting, IngestionJobFailing {
+class IngestionJobService implements IngestionJobStarting, IngestionJobCompleting, IngestionJobFailing,
+        IngestionJobDisplaying, IngestionJobProgressRecording {
 
     private static final Logger log = LoggerFactory.getLogger(IngestionJobService.class);
 
@@ -34,6 +40,12 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
         log.info("Starting ingestion job | documentId={} | knowledgeBaseId={}", command.documentId().asText(),
                 command.knowledgeBaseId().asText());
 
+        final Optional<IngestionJob> existing = ingestionJobs.findByDocumentId(command.documentId());
+
+        if (existing.isPresent()) {
+            throw new IngestionJobAlreadyExists(existing.get());
+        }
+
         final IngestionJob job = IngestionJob.create(command);
         job.start();
 
@@ -45,6 +57,28 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
         log.info("Ingestion job started successfully | jobId={}", job.id().asText());
 
         return job.id();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<IngestionJob> displayBy(final IngestionJobId jobId) {
+        return ingestionJobs.findById(jobId);
+    }
+
+    @Override
+    public void markTextExtracted(final IngestionJobId jobId) {
+        final IngestionJob job = ingestionJobs.findById(jobId)
+                .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
+
+        if (job.textExtracted()) {
+            return;
+        }
+
+        job.markTextExtracted();
+
+        ingestionJobs.save(job);
+
+        log.info("Ingestion job text extraction recorded | jobId={}", jobId.asText());
     }
 
     @Override

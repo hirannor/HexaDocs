@@ -29,7 +29,9 @@ class JpaIngestionJobRepository implements IngestionJobRepository {
 
         IngestionJobModeller.applyChangesFrom(job).to(entity);
 
-        ingestionJobs.save(entity);
+        // Flush so that a concurrent duplicate job violates UK_INGESTION_JOB_DOCUMENT here, before the caller
+        // publishes the job's events, instead of at commit.
+        ingestionJobs.saveAndFlush(entity);
     }
 
     @Override
