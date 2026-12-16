@@ -53,6 +53,16 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - A new event type's package **must** be added to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
 - Pipeline-stage services catch exceptions and publish a `*Failed` event instead of throwing.
 - After saving an aggregate: `agg.events().forEach(messages::publish); agg.clearEvents();`.
+- Dead-lettering:
+  - `messages.queue` dead-letters to `messages.dlx` → `messages.dlq`.
+  - Listener failures are retried (`messaging.rabbit.retry.max-attempts`). Poison messages (unparsable body, untrusted or missing type) are not retried.
+  - `DeadLetteringMessageRecoverer` then logs the message and rejects it, and the broker keeps its headers.
+  - The listener fails at startup if `messages.queue` exists without the DLX arguments (see the README for the one-off queue migration). Replay is manual.
+- Stall recovery: `StalledIngestionJobRecoveryService` re-drives the current stage of jobs without activity (`UPDATED_AT`) for longer than `INGESTION_STALL_THRESHOLD`.
+  - It publishes the stage's existing input event through the outbox, in the same transaction as the `RECOVERY_ATTEMPTS` increment.
+  - After `INGESTION_RECOVERY_MAX_ATTEMPTS` it fails the job.
+  - Job state changes load with `findByIdForUpdate` (row lock). Recovery claims with `SKIP LOCKED`.
+  - Limitation: a healthy stage slower than the threshold is re-driven, which repeats expensive work, and can be failed prematurely.
 
 ## Java conventions (current style)
 - `final` on parameters, locals and fields. Constructor injection only.
@@ -66,7 +76,7 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
 
 ## Implemented vs planned
-**Implemented:** PDF upload (PDF only), PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+**Implemented:** PDF upload (PDF only), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
 
 **Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Nothing from it is implemented yet. Phases: 1 multi-format ingestion (MIME detection, JPEG/PNG, shared OCR) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
 Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
@@ -93,4 +103,7 @@ Don't describe or rely on roadmap capabilities as if they exist. When implementi
 - Stored chunk content includes `EMBEDDING_DOCUMENT_PREFIX`. `lexical_content` strips only the literal `search_document: `.
 - Vector metadata keys (`documentId`, `knowledgeBaseId`, `pageNumber`, `chunkOrder`, …) are string literals repeated across `VectorDocument`, `DefaultVectorDocumentFactory`, `ChatService`, `DefaultContextBuilder`, `Bm25Search`, `SpringAiPgVectorDocumentContentReader` and Liquibase `007`. Change them together.
 - There is no `@ControllerAdvice` or `@Valid`, so exceptions currently surface as HTTP 500.
+- Liquibase (pre-release policy, see `.claude/rules/persistence.md`): a change to an existing table goes into its original changeset, and new tables get new changesets.
+  - This breaks checksum validation on existing local databases. Reconcile explicitly, with approval: matching DDL plus `MD5SUM = NULL` for exactly that changeset, in one transaction. Never bypass validation.
+  - Once released, changesets become immutable.
 - Never read `.env`, `storage/` or `logs/`.

@@ -9,15 +9,17 @@ import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIn
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobStarted;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseCreated;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
+import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -27,6 +29,8 @@ import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
 @ComponentScan
@@ -40,6 +44,10 @@ public class RabbitMqMessagingConfiguration {
 
     public static final String MESSAGE_QUEUE_RK = "messages";
 
+    private static final Duration LISTENER_BACKOFF_INITIAL = Duration.ofSeconds(2);
+    private static final double LISTENER_BACKOFF_MULTIPLIER = 2.0;
+    private static final Duration LISTENER_BACKOFF_MAX = Duration.ofSeconds(10);
+
     private final RabbitMqConfigurationProperties properties;
 
     RabbitMqMessagingConfiguration(
@@ -52,10 +60,37 @@ public class RabbitMqMessagingConfiguration {
         return new TopicExchange(properties.getExchange());
     }
 
+    /**
+     * The message queue dead-letters rejected messages to the dead-letter exchange with their original routing key.
+     * RabbitMQ cannot change the arguments of an existing queue: a queue declared before dead-lettering existed must
+     * be deleted once (see the README), otherwise the listener refuses to start.
+     */
     @Bean
     Queue messageQueue() {
         return QueueBuilder.durable(properties.getQueueName())
+                .deadLetterExchange(properties.getDeadLetter().getExchange())
                 .build();
+    }
+
+    @Bean
+    DirectExchange deadLetterExchange() {
+        return new DirectExchange(properties.getDeadLetter().getExchange());
+    }
+
+    @Bean
+    Queue deadLetterQueue() {
+        return QueueBuilder.durable(properties.getDeadLetter().getQueueName())
+                .build();
+    }
+
+    @Bean
+    Binding deadLetterQueueBinding(
+            final Queue deadLetterQueue,
+            final DirectExchange deadLetterExchange) {
+
+        return BindingBuilder.bind(deadLetterQueue)
+                .to(deadLetterExchange)
+                .with(MESSAGE_QUEUE_RK);
     }
 
     @Bean
@@ -70,7 +105,7 @@ public class RabbitMqMessagingConfiguration {
 
     @Bean
     JacksonJsonMessageConverter messageConverter() {
-        return new JacksonJsonMessageConverter(
+        return new StrictJacksonJsonMessageConverter(
                 KnowledgeBaseCreated.class.getPackageName(),
                 DocumentRegistered.class.getPackageName(),
                 IngestionJobStarted.class.getPackageName(),
@@ -95,12 +130,30 @@ public class RabbitMqMessagingConfiguration {
 
         factory.setMessageConverter(messageConverter);
 
-        factory.setAdviceChain(RetryInterceptorBuilder.stateless()
-                .maxRetries(properties.getRetry().getMaxAttempts() - 1)
-                .backOffOptions(2000, 2.0, 10000)
-                .recoverer(new RejectAndDontRequeueRecoverer())
-                .build());
+        // Fail at startup instead of consuming from a queue declared without the dead-letter arguments.
+        factory.setMismatchedQueuesFatal(true);
+
+        factory.setAdviceChain(retryAdvice(properties.getRetry().getMaxAttempts(), LISTENER_BACKOFF_INITIAL,
+                new DeadLetteringMessageRecoverer()));
 
         return factory;
+    }
+
+    /**
+     * Builds the listener's retry advice. A processing failure is retried up to {@code maxAttempts} attempts in all,
+     * with exponential backoff; a poison message is not retried. Either way the recoverer finally rejects the message
+     * without requeueing, and the broker dead-letters it.
+     */
+    static MethodInterceptor retryAdvice(final int maxAttempts, final Duration initialBackoff,
+                                         final MessageRecoverer recoverer) {
+        final PoisonMessageClassifier poisonMessages = new PoisonMessageClassifier();
+
+        return RetryInterceptorBuilder.stateless()
+                .maxRetries(maxAttempts - 1)
+                .backOffOptions(initialBackoff.toMillis(), LISTENER_BACKOFF_MULTIPLIER,
+                        LISTENER_BACKOFF_MAX.toMillis())
+                .configureRetryPolicy(retryPolicy -> retryPolicy.predicate(poisonMessages.negate()))
+                .recoverer(recoverer)
+                .build();
     }
 }

@@ -79,6 +79,10 @@ messaging:
     queue: messages.queue
     retry:
       max-attempts: 3
+    # Messages that exhaust the retries, and messages that cannot be converted, are dead-lettered here.
+    dead-letter:
+      exchange: ${RABBITMQ_DEAD_LETTER_EXCHANGE:messages.dlx}
+      queue: ${RABBITMQ_DEAD_LETTER_QUEUE:messages.dlq}
   outbox:
     relay:
       poll-interval: ${OUTBOX_POLL_INTERVAL:PT1S}
@@ -91,6 +95,12 @@ messaging:
     cleanup:
       interval: ${OUTBOX_CLEANUP_INTERVAL:PT1H}
       retention: ${OUTBOX_RETENTION:P7D}
+
+ingestion:
+  recovery:
+    stall-threshold: ${INGESTION_STALL_THRESHOLD:PT30M}
+    scan-interval: ${INGESTION_RECOVERY_SCAN_INTERVAL:PT1M}
+    max-attempts: ${INGESTION_RECOVERY_MAX_ATTEMPTS:3}
 
 adapter:
   messaging: rabbitmq

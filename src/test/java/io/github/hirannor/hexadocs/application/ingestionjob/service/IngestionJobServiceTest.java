@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,10 +23,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class IngestionJobServiceTest {
+
+    private static final Instant UPDATED_AT = Instant.parse("2026-12-16T12:00:00Z");
 
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
@@ -72,7 +76,7 @@ class IngestionJobServiceTest {
     @Test
     void failOnCompletedJobLeavesItCompleted() {
         final IngestionJob completed = job(JobStatus.COMPLETED, null);
-        when(ingestionJobs.findById(completed.id())).thenReturn(Optional.of(completed));
+        when(ingestionJobs.findByIdForUpdate(completed.id())).thenReturn(Optional.of(completed));
 
         service.fail(FailIngestionJob.issue(completed.id(), "duplicate run failed"));
 
@@ -84,7 +88,7 @@ class IngestionJobServiceTest {
     @Test
     void completeOnFailedJobLeavesItFailed() {
         final IngestionJob failed = job(JobStatus.FAILED, "original error");
-        when(ingestionJobs.findById(failed.id())).thenReturn(Optional.of(failed));
+        when(ingestionJobs.findByIdForUpdate(failed.id())).thenReturn(Optional.of(failed));
 
         service.complete(failed.id());
 
@@ -96,13 +100,51 @@ class IngestionJobServiceTest {
     @Test
     void markTextExtractedSavesOnlyOnFirstCall() {
         final IngestionJob running = job(JobStatus.RUNNING, null);
-        when(ingestionJobs.findById(running.id())).thenReturn(Optional.of(running));
+        when(ingestionJobs.findByIdForUpdate(running.id())).thenReturn(Optional.of(running));
 
         service.markTextExtracted(running.id());
         service.markTextExtracted(running.id());
 
         assertThat(running.textExtracted()).isTrue();
         verify(ingestionJobs).save(running);
+    }
+
+    @Test
+    void stateChangesLoadTheJobWithARowLock() {
+        final IngestionJob running = job(JobStatus.RUNNING, null);
+        when(ingestionJobs.findByIdForUpdate(running.id())).thenReturn(Optional.of(running));
+
+        service.markTextExtracted(running.id());
+        service.complete(running.id());
+        service.fail(FailIngestionJob.issue(running.id(), "late failure"));
+
+        verify(ingestionJobs, times(3)).findByIdForUpdate(running.id());
+        verify(ingestionJobs, never()).findById(any());
+        assertThat(running.status()).isEqualTo(JobStatus.COMPLETED);
+        assertThat(running.error()).isNull();
+        assertThat(running.updatedAt()).isAfter(UPDATED_AT);
+    }
+
+    @Test
+    void completeAfterConcurrentStallFailureLeavesItFailed() {
+        // The locked load returns the state recovery committed, not the state the handler saw before.
+        final IngestionJob failedByRecovery =
+                job(JobStatus.FAILED, "Ingestion stalled at stage VECTOR_INDEXING after 3 recovery attempts");
+        when(ingestionJobs.findByIdForUpdate(failedByRecovery.id())).thenReturn(Optional.of(failedByRecovery));
+
+        service.complete(failedByRecovery.id());
+
+        assertThat(failedByRecovery.status()).isEqualTo(JobStatus.FAILED);
+        assertThat(failedByRecovery.updatedAt()).isEqualTo(UPDATED_AT);
+    }
+
+    @Test
+    void completeOfUnknownJobThrows() {
+        final IngestionJobId unknown = IngestionJobId.generate();
+        when(ingestionJobs.findByIdForUpdate(unknown)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.complete(unknown)).isInstanceOf(IllegalStateException.class);
+        verify(ingestionJobs, never()).save(any());
     }
 
     private IngestionJob job(final JobStatus status, final String error) {
@@ -112,6 +154,7 @@ class IngestionJobServiceTest {
                 .kbId(knowledgeBaseId)
                 .status(status)
                 .error(error)
+                .updatedAt(UPDATED_AT)
                 .create();
     }
 }

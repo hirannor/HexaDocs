@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -150,6 +151,7 @@ class IngestionPipelineEventHandlerTest {
                 .kbId(knowledgeBaseId)
                 .status(status)
                 .textExtracted(textExtracted)
+                .updatedAt(Instant.now())
                 .create();
     }
 }

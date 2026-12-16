@@ -16,6 +16,12 @@ paths:
     - Log the exception itself (stack trace) together with `ingestionJobId` and `documentId`.
     - On `InterruptedException`, restore the interrupt flag.
     - Publish a meaningful message: `e.getMessage()`, or the exception's class name when that is null.
+- Stall recovery (`ingestionpipeline/service/StalledIngestionJobRecoveryService`, triggered by `StalledIngestionJobRecoveryScheduler`):
+  - It is a use case (`StalledIngestionJobRecovering`) that works against `IngestionJobRepository` and `MessagePublisher` only.
+  - It claims stalled jobs with row locks and, in the same transaction, counts the attempt and publishes the current stage's existing input event through the outbox. After `INGESTION_RECOVERY_MAX_ATTEMPTS` it fails the job.
+  - It fails jobs through the domain `fail(..)` transition, because `IngestionJobFailing` runs `REQUIRES_NEW` and would wait for the lock recovery already holds.
+  - Job state changes elsewhere load the job with `findByIdForUpdate`.
+  - Recovery adds no new event types. A stage it re-drives must tolerate duplicate and late input events.
 - Application events (`implements ApplicationEvent`) mostly live in `service/`. `DocumentVectorIndexed` in `usecase/` is an outlier. Every event package must be registered in `RabbitMqMessagingConfiguration.messageConverter()`.
 - Not-found handling is mixed: the chat and KB services throw domain `XNotFound`, while the document and ingestion services throw `IllegalStateException`. Prefer `XNotFound` where a domain type exists.
 - `ChatService` constants `UNKNOWN_ANSWER` and `NO_RELEVANT_INFORMATION` must match the prompt texts in `resources/prompts/chat/`.

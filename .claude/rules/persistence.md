@@ -17,14 +17,19 @@ paths:
   - Prefer derived queries and JPQL.
   - Native queries are allowed for PostgreSQL-specific operations (`ON CONFLICT`, `FOR UPDATE SKIP LOCKED`), with a Javadoc saying why.
   - Update loaded rows by dirty checking on managed entities within the caller's transaction.
+  - When an aggregate can be changed concurrently by the pipeline and a scheduled process (ingestion jobs and stall recovery), load it for a state change with a row lock: a `@Lock(PESSIMISTIC_WRITE)` derived query exposed as `findByIdForUpdate`. The scheduled side claims rows with `FOR UPDATE SKIP LOCKED`. Plain `findById` is for reads only.
 - Repository interfaces of shared technical concerns (the transactional outbox) live in `infrastructure/` (`infrastructure/messaging/outbox/OutboxRepository`), not in `domain/`. The JPA adapter implements them. Other adapters depend only on the interface.
 - Repository naming:
   - `Jpa<Agg>Repository` is the package-private `@Repository` that implements the domain repository.
   - `<Agg>SpringDataJpaRepository extends Repository<Entity, Long>` declares its methods explicitly.
   - Outlier: `conversation/` uses the inverted names (`ConversationSpringDataJpaRepository` is the adapter). Don't copy that.
 - Mappers live in `mapping/` as `Function` classes created with `new`. To update an existing entity, use `XModeller.applyChangesFrom(domain).to(entity)`.
-- Schema changes:
-  - Each change is a new file `ddl/<version>/NNN-<verb>-<thing>.xml`, included in `bundle-init.xml`, with `author="hirannor"`. Never edit an applied changeset.
+- Schema evolution policy (pre-release: HexaDocs is unreleased and keeps no historical schemas):
+  - A new table or other independent object gets a new file `ddl/<version>/NNN-<verb>-<thing>.xml`, included in `bundle-init.xml`, with `author="hirannor"`.
+  - A change to an existing table goes into that table's original changeset (for example `UPDATED_AT` and `RECOVERY_ATTEMPTS` in `003-create-ingestion-jobs.xml`). Don't add a changeset just to alter it, and don't add backfills or compatibility logic for historical rows. Don't retroactively consolidate unrelated older changesets (`008`, `009` stay as they are).
+  - Editing an applied changeset breaks checksum validation on existing databases. Never bypass validation (`validCheckSum ANY`, ignoring failures). Name the local reconciliation and ask before applying it. The default is one transaction with the matching DDL plus `MD5SUM = NULL` for exactly that changeset (by `ID`, `AUTHOR`, `FILENAME`). Deleting data, dropping schemas or volumes, or resetting the database needs explicit approval. Verify on a fresh database too.
+  - Once HexaDocs is released, applied changesets become immutable and every change is a new incremental changeset.
+- Schema conventions:
   - Sequences use `incrementBy="5"`. BM25/ParadeDB DDL gets `context="hybrid"`.
   - `hibernate.hbm2ddl.auto` is `validate`, so entity and changeset must match exactly. Run the app against a DB to confirm.
 - `vector_store` belongs to Liquibase (`006`, `007`), not Spring AI (`initialize-schema: false`). Its dimension comes from the `embeddingDimensions` changelog parameter.

@@ -72,6 +72,11 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Transactional outbox for ingestion events: an event is stored in the same database transaction as the change
   that produces it and relayed to RabbitMQ with publisher confirms, so it is never sent for a rolled-back change and
   never lost for a committed one (see [Event Delivery](#-event-delivery))
+- Dead-letter queue: messages that still fail after the listener retries, and messages that cannot be converted,
+  are kept in `messages.dlq` with their headers instead of being discarded (see [Dead-Letter Handling](#dead-letter-handling))
+- Stalled ingestion job recovery: a job without progress for longer than a configurable threshold is re-driven from
+  its current stage, and failed with a meaningful error after a bounded number of attempts (see
+  [Stalled Job Recovery](#stalled-job-recovery))
 - Decoupled document ingestion and embedding workflows
 - Event-driven communication between processing stages
 - Idempotent ingestion consumers: redelivered events never create a second job per document, re-run a finished
@@ -119,12 +124,14 @@ flowchart TB
         APP[Application Services]
         DOM[Domain Model]
         PORTS[Outbound Ports]
+        RECOVERY[Stalled Job Recovery Scheduler]
 
         EVENTS --> HANDLER
         HANDLER --> UC
         UC --> APP
         APP --> DOM
         APP --> PORTS
+        RECOVERY --> UC
     end
 
     subgraph Shared["Shared Infrastructure"]
@@ -150,6 +157,7 @@ flowchart TB
 
     RABBIT_IN --> CONSUMER
     CONSUMER --> EVENTS
+    CONSUMER -.->|rejected after retries or unconvertible| DLQ[Dead-Letter Queue]
 
     APP --> PUBLISHER_API
     PUBLISHER_API --- MSG
@@ -188,10 +196,10 @@ flowchart TB
     classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
 
     class REST,CONSUMER inbound
-    class EVENTS,HANDLER,UC,APP,DOM,PORTS core
+    class EVENTS,HANDLER,UC,APP,DOM,PORTS,RECOVERY core
     class PUBLISHER_API,OUTBOX_API shared
     class AI,RETRIEVAL,NLP,PDF,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
-    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
+    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,DLQ,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
     style Core fill:#251d38,stroke:#a78bfa,color:#ffffff
@@ -315,7 +323,7 @@ Job COMPLETED
 ⇣  event relayed from the outbox to RabbitMQ (publisher confirms) and consumed by the next stage
 ```
 
-A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries and delivery guarantees.
+A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
 
 ### Question Answering
 
@@ -516,6 +524,28 @@ If an upload fails and its transaction rolls back, the stored file is deleted im
 | `DOCUMENT_STORAGE_SWEEP_INTERVAL` | `PT1H` | Time between sweeps (ISO-8601 duration) |
 | `DOCUMENT_STORAGE_SWEEP_GRACE_PERIOD` | `PT1H` | Minimum age before an orphan is removed |
 
+### Schema changes before the first release
+
+HexaDocs is not released yet, so the Liquibase changesets describe the current schema rather than its history. A change to an existing table is made in that table's original changeset. A database created by an older build then fails at startup with a Liquibase checksum validation error. Never bypass that check. Reconcile the database explicitly instead, or recreate it, which deletes all data.
+
+For example, the stalled job recovery added `UPDATED_AT`, `RECOVERY_ATTEMPTS` and an index to `HEX_INGESTION_JOBS` in `003-create-ingestion-jobs.xml`. An existing database is reconciled without data loss in one transaction:
+
+```sql
+BEGIN;
+ALTER TABLE HEX_INGESTION_JOBS ADD COLUMN UPDATED_AT TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE HEX_INGESTION_JOBS ALTER COLUMN UPDATED_AT DROP DEFAULT;
+ALTER TABLE HEX_INGESTION_JOBS ADD COLUMN RECOVERY_ATTEMPTS INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE HEX_INGESTION_JOBS ALTER COLUMN RECOVERY_ATTEMPTS DROP DEFAULT;
+CREATE INDEX IDX_JOB_STATUS_UPDATED_AT ON HEX_INGESTION_JOBS (STATUS, UPDATED_AT);
+-- Liquibase recalculates and stores the checksum of exactly this changeset on the next start.
+UPDATE DATABASECHANGELOG SET MD5SUM = NULL
+WHERE ID = '003-create-ingestion-jobs' AND AUTHOR = 'hirannor'
+  AND FILENAME = 'adapter/persistence/ddl/1.0.0/003-create-ingestion-jobs.xml';
+COMMIT;
+```
+
+Once HexaDocs is released, applied changesets become immutable and schema changes are added as new changesets.
+
 ---
 
 ## 📨 Event Delivery
@@ -537,11 +567,14 @@ flowchart LR
         RELAY[Scheduled Outbox Relay]
         CLEANUP[Outbox Cleanup]
         CONSUMER[Message Consumer]
+        RECOVERER[Dead-Lettering Recoverer]
     end
 
     REPO[OutboxRepository]
     JPA[JPA Outbox Repository]
     RABBIT[RabbitMQ]
+    DLQ[messages.dlx → messages.dlq]
+    RECOVERY[Stalled Job Recovery]
 
     SERVICE --> CHANGE
     SERVICE -->|MessagePublisher| PUBLISHER
@@ -555,16 +588,19 @@ flowchart LR
     RABBIT --> CONSUMER
     CONSUMER --> HANDLERS
     HANDLERS --> SERVICE
+    CONSUMER -->|retries exhausted or unconvertible| RECOVERER
+    RECOVERER -->|reject, no requeue| DLQ
+    RECOVERY -->|stalled jobs: re-drive stage event or fail| SERVICE
 
     classDef core fill:#3b2d63,stroke:#a78bfa,color:#ffffff
     classDef outbound fill:#164e3e,stroke:#34d399,color:#ffffff
     classDef shared fill:#5b3a1e,stroke:#f59e0b,color:#ffffff
     classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
 
-    class SERVICE,HANDLERS core
-    class PUBLISHER,RELAY,CLEANUP,CONSUMER,JPA outbound
+    class SERVICE,HANDLERS,RECOVERY core
+    class PUBLISHER,RELAY,CLEANUP,CONSUMER,RECOVERER,JPA outbound
     class REPO shared
-    class CHANGE,ROW,RABBIT external
+    class CHANGE,ROW,RABBIT,DLQ external
 
     style TX fill:#1e293b,stroke:#94a3b8,color:#ffffff,stroke-dasharray: 5 5
     style Messaging fill:#142e26,stroke:#34d399,color:#ffffff
@@ -609,9 +645,89 @@ A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROU
 | Job start | One transaction: `HEX_INGESTION_JOBS` row and `IngestionJobStarted` |
 | Text extraction | Loading the file, PDF parsing and OCR run outside any transaction. Then one short transaction writes the page texts (`HEX_DOCUMENT_TEXTS`), the job's text-extraction progress and `DocumentTextExtracted`. If it fails, all three roll back, and `DocumentTextExtractionFailed` is written afterwards in its own transaction. |
 | Vector indexing | Chunking, embedding and vector writes run outside any transaction. Re-indexing is idempotent (deterministic vector ids, obsolete chunks removed), so a crash before the event is stored simply re-runs indexing on redelivery. `DocumentVectorIndexed` / `DocumentVectorIndexingFailed` are written in their own short transaction. |
-| Complete / fail | One transaction updating the job |
+| Complete / fail | One transaction updating the job, loaded with a row lock |
+| Stall recovery | One transaction per batch: claims stalled jobs with `FOR UPDATE SKIP LOCKED`, and for each job writes the recovery attempt (or the failure) together with the re-drive event |
 
-Dead-letter handling and recovery of stuck jobs are not part of the outbox.
+### Dead-letter handling
+
+`messages.queue` is declared with a dead-letter exchange. A message the application gives up on is rejected without requeueing, and the broker moves the **original message** to `messages.dlx` → `messages.dlq`. The broker keeps its properties and headers (AMQP `message-id` = `MessageId`, type header `__TypeId__`) and adds an `x-death` header with the reason and source queue.
+
+| Failure | Handling |
+|---|---|
+| Processing failure (an exception escapes the event handler, e.g. the database is unreachable) | Retried by the listener: `messaging.rabbit.retry.max-attempts` attempts in all, 2 s → 10 s backoff. Then dead-lettered. |
+| Poison message (body that is not valid JSON, type header missing or not in the trusted packages) | Not retried. Dead-lettered after the first attempt, never requeued in a loop. |
+
+Pipeline-stage failures (OCR, embedding, …) are not processing failures in this sense: the stage turns them into `…Failed` events, and the job ends as `FAILED`.
+
+Each dead-lettered message is logged at `ERROR`, with the cause:
+
+```text
+Message dead-lettered | messageId=… | type=… | ingestionJobId=… | reason=…
+```
+
+`ingestionJobId` is read from the message body when it has one.
+
+#### Queue migration for existing RabbitMQ data
+
+RabbitMQ cannot add dead-letter arguments to an existing queue. If `messages.queue` was created by an older HexaDocs version, the listener refuses to start: the queue declaration fails with `PRECONDITION_FAILED - inequivalent arg 'x-dead-letter-exchange'`, and the container stops because mismatched queues are fatal. It never consumes silently without dead-lettering. Recreate the queue once:
+
+1. Stop the application.
+2. Check that the queue holds no messages:
+   ```bash
+   docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged
+   ```
+   Both counts of `messages.queue` must be `0`. If not, don't purge or delete the queue: start the previous HexaDocs version until it has drained the queue, then repeat.
+3. Delete the queue:
+   ```bash
+   docker compose exec rabbitmq rabbitmqctl delete_queue messages.queue
+   ```
+4. Start the application. It declares `messages.queue` with the dead-letter arguments, plus `messages.dlx` and `messages.dlq`.
+
+Ingestion events that are still pending in the outbox are not affected: the relay keeps retrying them until the queue exists again.
+
+#### Replaying dead-lettered messages (manual)
+
+Fix the cause first, otherwise the replayed message is dead-lettered again.
+
+1. Inspect the messages in the management UI (<http://localhost:15672> → Queues → `messages.dlq` → Get messages), or check the log line above.
+2. Enable the shovel plugins once (`docker compose exec rabbitmq rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management`).
+3. In the management UI, open `messages.dlq` → **Move messages**, and enter `messages.queue` as the destination. The shovel moves the messages with their properties and headers.
+
+Replay is safe because the ingestion consumers are idempotent: an event for a finished job, or for a stage that already succeeded, is skipped. A replay does not reset a job that stall recovery has already failed. There is no UI or REST endpoint for dead-lettered messages.
+
+### Stalled job recovery
+
+A job can stall when its next event is dead-lettered or lost. Every job state change records `UPDATED_AT`. A scheduled recovery treats a `PENDING` or `RUNNING` job as **stalled** when `UPDATED_AT` is older than `INGESTION_STALL_THRESHOLD`.
+
+- **Re-drive.** The job's current stage is re-driven by publishing that stage's existing input event again through the outbox:
+
+  | Current stage | Derived from | Re-driven with |
+  |---|---|---|
+  | `JOB_START` | `PENDING` | The job is started (`IngestionJobStarted`) |
+  | `TEXT_EXTRACTION` | `RUNNING`, text not extracted | `IngestionJobStarted` |
+  | `VECTOR_INDEXING` | `RUNNING`, text extracted | `DocumentTextExtracted` |
+
+  The `RECOVERY_ATTEMPTS` increment, `UPDATED_AT` and the outbox row are written in one transaction. The attempt counts as activity, so the job is re-driven again only after another full threshold without progress.
+- **Failure.** A job that is still stalled after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives becomes `FAILED` with `Ingestion stalled at stage <stage> after <n> recovery attempts`. No new events are introduced.
+- **Concurrency.** Recovery claims jobs with `FOR UPDATE SKIP LOCKED`. It is safe with several application instances and never handles the same job twice at once. Pipeline state changes (text extracted, complete, fail) load the job with a row lock too. Each side therefore decides on the latest committed state, and a late original event or a re-driven one can never overwrite `COMPLETED` or `FAILED`. Together with the idempotent consumers, only one of them takes effect.
+- **Untouched jobs.** Jobs within the threshold, and `COMPLETED` or `FAILED` jobs, are never changed.
+- **Bounds.** Recovery publishes at most `INGESTION_RECOVERY_MAX_ATTEMPTS` events per job over the job's lifetime, then fails the job. During a long broker outage, re-drive rows wait in the outbox like any other event. Rows may stay pending even after their job has been failed, and are delivered and skipped once the broker is back. The number of recovery rows is bounded per job, not by the number of active jobs.
+
+> **Limitations.** Stall detection only sees whether the job's state changed. It cannot tell a lost event from a slow but healthy stage:
+> - A stage that takes longer than the threshold, including the time its event waits in the queue behind other documents, is re-driven while it is still running. Idempotency keeps the result correct, but the expensive work (OCR, embedding) can run again.
+> - A healthy job that exceeds the threshold `INGESTION_RECOVERY_MAX_ATTEMPTS + 1` times in a row is failed prematurely, for example during a broker outage that lasts longer than about `(INGESTION_RECOVERY_MAX_ATTEMPTS + 1) × INGESTION_STALL_THRESHOLD`.
+>
+> Keep the threshold well above the longest normal stage duration, including queue wait, for your documents and hardware.
+
+| Variable | Default | Description |
+|---|---|---|
+| `RABBITMQ_DEAD_LETTER_EXCHANGE` | `messages.dlx` | Dead-letter exchange of `messages.queue` |
+| `RABBITMQ_DEAD_LETTER_QUEUE` | `messages.dlq` | Queue that keeps dead-lettered messages |
+| `INGESTION_STALL_THRESHOLD` | `PT30M` | Time without a job state change after which an unfinished job is stalled |
+| `INGESTION_RECOVERY_SCAN_INTERVAL` | `PT1M` | Delay between recovery runs |
+| `INGESTION_RECOVERY_MAX_ATTEMPTS` | `3` | Re-drives per job before a stalled job is failed (at least 1) |
+
+### Outbox settings
 
 | Variable | Default | Description |
 |---|---|---|
@@ -760,7 +876,8 @@ Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` exte
 - Large local models may require significant RAM or GPU memory; multiple models may trigger eviction and reloading.
 - Cloud AI providers require network access and may incur usage costs.
 - Switching embedding models requires reindexing and may require a vector schema migration.
-- Ingestion events are delivered at-least-once. A message that still fails after the consumer's retries is rejected and not dead-lettered, and its job stays `RUNNING`. Dead-letter handling and stuck-job recovery are not implemented yet.
+- Ingestion events are delivered at-least-once. Dead-lettered messages are replayed manually only.
+- Stall recovery cannot tell a slow, healthy stage from a lost event. A stage slower than `INGESTION_STALL_THRESHOLD` is re-driven, which repeats expensive work, and can eventually be failed. See [Stalled job recovery](#stalled-job-recovery).
 - AMD GPU acceleration under WSL2 depends on hardware and runtime compatibility.
 
 ---

@@ -6,10 +6,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class IngestionJobTest {
+
+    private static final Instant UPDATED_AT = Instant.parse("2026-12-16T12:00:00Z");
 
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
@@ -186,6 +190,117 @@ class IngestionJobTest {
         assertThat(jobWithStatus(status).isFinished()).isFalse();
     }
 
+    @Test
+    void createRecordsActivityWithoutRecoveryAttempts() {
+        final Instant before = Instant.now();
+
+        final IngestionJob job = pendingJob();
+
+        assertThat(job.updatedAt()).isBetween(before, Instant.now());
+        assertThat(job.recoveryAttempts()).isZero();
+    }
+
+    @Test
+    void stateChangesRecordActivity() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+
+        job.markTextExtracted();
+        assertThat(job.updatedAt()).isAfter(UPDATED_AT);
+
+        final IngestionJob completed = jobWithStatus(JobStatus.RUNNING);
+        completed.complete();
+        assertThat(completed.updatedAt()).isAfter(UPDATED_AT);
+
+        final IngestionJob failed = jobWithStatus(JobStatus.RUNNING);
+        failed.fail("boom");
+        assertThat(failed.updatedAt()).isAfter(UPDATED_AT);
+
+        final IngestionJob started = jobWithStatus(JobStatus.PENDING);
+        started.start();
+        assertThat(started.updatedAt()).isAfter(UPDATED_AT);
+    }
+
+    @Test
+    void noOpsDoNotRecordActivity() {
+        final IngestionJob extracted = jobWithStatus(JobStatus.RUNNING);
+        extracted.markTextExtracted();
+        final Instant firstExtraction = extracted.updatedAt();
+
+        extracted.markTextExtracted();
+
+        assertThat(extracted.updatedAt()).isEqualTo(firstExtraction);
+
+        final IngestionJob completed = jobWithStatus(JobStatus.COMPLETED);
+        completed.complete();
+        completed.fail("late failure");
+        completed.markTextExtracted();
+
+        assertThat(completed.updatedAt()).isEqualTo(UPDATED_AT);
+    }
+
+    @Test
+    void recordRecoveryAttemptCountsAndRecordsActivity() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+
+        job.recordRecoveryAttempt();
+        job.recordRecoveryAttempt();
+
+        assertThat(job.recoveryAttempts()).isEqualTo(2);
+        assertThat(job.updatedAt()).isAfter(UPDATED_AT);
+        assertThat(job.status()).isEqualTo(JobStatus.RUNNING);
+        assertThat(job.events()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
+    void recordRecoveryAttemptIsRejectedForFinishedJob(final JobStatus status) {
+        final IngestionJob job = jobWithStatus(status);
+
+        assertThatThrownBy(job::recordRecoveryAttempt).isInstanceOf(IllegalStateException.class);
+        assertThat(job.recoveryAttempts()).isZero();
+        assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"PENDING", "RUNNING"})
+    void unfinishedJobIsStalledOnlyWhenInactiveSinceCutoff(final JobStatus status) {
+        final IngestionJob job = jobWithStatus(status);
+
+        assertThat(job.isStalled(UPDATED_AT.plusSeconds(1))).isTrue();
+        assertThat(job.isStalled(UPDATED_AT)).isFalse();
+        assertThat(job.isStalled(UPDATED_AT.minusSeconds(1))).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
+    void finishedJobIsNeverStalled(final JobStatus status) {
+        assertThat(jobWithStatus(status).isStalled(UPDATED_AT.plusSeconds(3600))).isFalse();
+    }
+
+    @Test
+    void currentStageFollowsProgress() {
+        assertThat(jobWithStatus(JobStatus.PENDING).currentStage()).isEqualTo(IngestionStage.JOB_START);
+
+        final IngestionJob running = jobWithStatus(JobStatus.RUNNING);
+        assertThat(running.currentStage()).isEqualTo(IngestionStage.TEXT_EXTRACTION);
+
+        running.markTextExtracted();
+        assertThat(running.currentStage()).isEqualTo(IngestionStage.VECTOR_INDEXING);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
+    void currentStageIsRejectedForFinishedJob(final JobStatus status) {
+        assertThatThrownBy(jobWithStatus(status)::currentStage).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void negativeRecoveryAttemptsAreRejected() {
+        assertThatThrownBy(() -> IngestionJob.empty().id(IngestionJobId.generate()).documentId(documentId)
+                .kbId(knowledgeBaseId).status(JobStatus.RUNNING).updatedAt(UPDATED_AT).recoveryAttempts(-1).create())
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private IngestionJob pendingJob() {
         return IngestionJob.create(StartIngestionJob.issue(documentId, knowledgeBaseId));
     }
@@ -201,6 +316,7 @@ class IngestionJobTest {
                 .kbId(knowledgeBaseId)
                 .status(status)
                 .error(error)
+                .updatedAt(UPDATED_AT)
                 .create();
     }
 }
