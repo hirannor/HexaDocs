@@ -1,0 +1,86 @@
+# HexaDocs
+
+Event-driven RAG / document-intelligence service built with Hexagonal Architecture and DDD.
+Single Maven module, base package `io.github.hirannor.hexadocs`.
+
+## Technology stack (from `pom.xml`, `docker-compose.yaml`)
+- Java 25, Spring Boot 4.2 (webmvc, websocket/STOMP, Thymeleaf, Data JPA, Liquibase, AMQP, actuator), Jackson 3 (`tools.jackson.*`)
+- Spring AI 2.1: Ollama + OpenAI chat/embedding starters, pgvector vector store, JDBC session memory
+- PostgreSQL via ParadeDB image: pgvector (HNSW, cosine) + `pg_search` BM25
+- RabbitMQ, Apache PDFBox 3, Tess4J/Tesseract OCR, ICU4J, JTokkit
+- Frontend: one Thymeleaf page + vanilla ES modules, STOMP.js from CDN, no bundler
+
+## Commands
+- Build + tests: `./mvnw verify` (Windows: `mvnw.cmd verify`). CI runs the same on JDK 25.
+- Full stack: `docker compose up -d`. For a GPU, add `-f docker-compose.yaml -f docker-compose.{nvidia|amd|amd-wsl}.yaml`.
+- Infra only, app from the IDE: `docker compose up -d postgres rabbitmq ollama ollama-init`, then run `HexaDocsApplication` with the `.env` values as run-configuration env vars (Postgres host port is 5342). The host needs Tesseract and `TESSDATA_PREFIX`.
+- There are no tests yet (`src/test` is absent). See `.claude/rules/testing.md`.
+
+## How to use these instructions
+- The patterns below describe how the code is written **today**. Follow them by default so new code matches.
+- They are not immutable. If a pattern doesn't fit a new requirement, deviate deliberately and say why. Keep the dependency direction and the port/adapter boundaries intact.
+- Known inconsistencies exist (noted in the rules). Don't copy outliers, and don't refactor them unless asked.
+- The same applies to the path rules in `.claude/rules/` and the skills in `.claude/skills/`. Their steps are the default way, not fixed constraints. The hard constraints are the dependency direction, the port/adapter boundaries, and the roadmap constraints below (data placement, unchanged PDF behaviour).
+
+## Architecture
+Dependency direction: `adapter → application → domain`. All layers may use `infrastructure`. `application` never imports `adapter`. `domain` has no Spring or framework imports. Spring AI, JPA, AMQP, PDFBox and Tesseract types live only in adapters.
+
+- `domain/<aggregate>/`: aggregate (`extends AggregateRoot`), `XId`, builder, commands, domain events, repository interface, `XNotFound`
+- `application/<ctx>/usecase/`: inbound ports (use-case interfaces and their commands/results)
+- `application/<ctx>/port/<concern>/`: outbound ports and DTO records
+- `application/<ctx>/service/`: package-private `@Service` implementations and application events
+- `application/ingestionpipeline/`, `application/chat/event/`: `@EventListener` orchestration
+- `adapter/<kind>/<impl>/`: inbound adapters (REST, WebSocket, GUI, Rabbit listener) and outbound adapters (ai, persistence, messaging, extraction, chunking, classification, file)
+- `infrastructure/`: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`
+
+## Wiring (non-obvious)
+- The root component scan **excludes `adapter..*`**. A new adapter needs three things: an `XConfiguration` (`@Configuration @ComponentScan @ConditionalOnProperty("adapter.<kind>" = "<impl>")`), an entry in `@Import` on `HexaDocsApplication`, and a selector under `adapter:` in `application.yaml`.
+- DataSource, JPA and Liquibase autoconfiguration are excluded. `JpaPersistenceConfiguration` builds them.
+
+## Event flow
+Services publish through `MessagePublisher`. Messages go to RabbitMQ (one exchange and queue, routing key `messages`), then `RabbitMqMessageListener` hands them to Spring's `ApplicationEventPublisher`, which calls the `@EventListener`s.
+Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | …Failed → DocumentVectorIndexed | …Failed → job COMPLETED/FAILED`.
+- A new event type's package **must** be added to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
+- Pipeline-stage services catch exceptions and publish a `*Failed` event instead of throwing.
+- After saving an aggregate: `agg.events().forEach(messages::publish); agg.clearEvents();`.
+
+## Java conventions (current style)
+- `final` on parameters, locals and fields. Constructor injection only.
+- Services, adapters, controllers and their constructors are package-private. Port and use-case interfaces are public and have Javadoc.
+- Records for IDs, commands, events and port DTOs. IDs follow `record XId(UUID uniqueComponent)` with `from(String)`, `generate()` and `asText()`.
+- Factory names: commands `issue(..)`, events `record(..)`, aggregates `create(cmd)` / `register(..)`, builders `empty()`, values `of(..)`.
+- Domain accessors have no `get` prefix. JPA entities and web DTOs use getters and setters.
+- Use-case interfaces are nominalizations (`DocumentUploading`, `KnowledgeBaseCreation`, `QuestionAsking`). Query methods are named `displayAll…`.
+- Mappers are `Function<A,B>` classes (`XToEntityMapper`, `XEntityToDomainMapper`, `XToResponseMapper`) created with `new` in the consumer's constructor. They are not beans.
+- Logging: `private static final Logger LOGGER`, messages in the form `"Action | key={} | key={}"`.
+- IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
+
+## Implemented vs planned
+**Implemented:** PDF upload (PDF only), PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+
+**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Nothing from it is implemented yet. Phases: 1 multi-format ingestion (MIME detection, JPEG/PNG, shared OCR) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
+Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
+- Every upload remains a `Document`. Media type selects the extraction strategy, and document type selects the processing strategy.
+- New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
+- Structured data goes into relational tables (Liquibase). Financial calculations are done in SQL, never by an LLM or vector retrieval.
+- Tools and MCP endpoints delegate to application use cases.
+- Current PDF-only assumptions to revisit: `LocalFileSystemDocumentStorage` (MIME check and `.pdf` extension), `static/js/validation.js`, and the single `TextExtractor` bean.
+
+## Verification
+- `./mvnw verify` must pass.
+- **Full PDF regression (R01–R07)** from `docs/RAG-EVALUATION.md`, using `docs/hexadocs_rag_test.pdf`: required for any change that can affect ingestion, retrieval or answer generation. That covers:
+  - text extraction or OCR, chunking, embeddings or the embedding model
+  - the vector store or BM25 schema, search, fusion or retrieval settings
+  - query classification or rewriting, prompts, context building, `ChatService`
+  - ingestion event wiring
+  It stays mandatory when new document or media types are added. If you're unsure whether a change qualifies, run it.
+- **Targeted verification** for unrelated changes, such as web UI or REST mapping, a table outside the RAG path, documentation or logging: `./mvnw verify` plus a check aimed at the changed behaviour (an endpoint call, a startup log line, or read-only SQL).
+- New document types or media types: also verify with representative samples of that type (for example a clear and a low-quality JPEG/PNG receipt), and check that the ingestion job reaches COMPLETED or FAILED with a meaningful error.
+
+## Gotchas
+- Changing the embedding model requires re-indexing. Changing dimensions also requires a `vector_store` migration (Liquibase param `embeddingDimensions`).
+- Hybrid search needs ParadeDB, the Liquibase context `hybrid` (`HEXADOCS_LIQUIBASE_CONTEXTS=vector,hybrid`) and `RETRIEVAL_HYBRID_ENABLED=true`. The defaults in `application.yaml` (hybrid off, rewriter `mistral`) differ from `.env.example`.
+- Stored chunk content includes `EMBEDDING_DOCUMENT_PREFIX`. `lexical_content` strips only the literal `search_document: `.
+- Vector metadata keys (`documentId`, `knowledgeBaseId`, `pageNumber`, `chunkOrder`, …) are string literals repeated across `VectorDocument`, `DefaultVectorDocumentFactory`, `ChatService`, `DefaultContextBuilder`, `Bm25Search`, `SpringAiPgVectorDocumentContentReader` and Liquibase `007`. Change them together.
+- There is no `@ControllerAdvice` or `@Valid`, so exceptions currently surface as HTTP 500.
+- Never read `.env`, `storage/` or `logs/`.
