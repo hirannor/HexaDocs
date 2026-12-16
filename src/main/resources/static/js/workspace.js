@@ -110,6 +110,24 @@ function resetChat() {
     controls();
 }
 
+// Ingestion runs asynchronously after an upload, so poll the knowledge base list until its ready document count
+// rises above the value at upload time. Gives up after a timeout, for example when the ingestion job failed.
+const READINESS_POLL_MS = 3000;
+const READINESS_POLL_TIMEOUT_MS = 5 * 60 * 1000;
+let readinessPoll = null;
+
+function watchReadiness(kbId, baseline) {
+    clearTimeout(readinessPoll);
+    const deadline = Date.now() + READINESS_POLL_TIMEOUT_MS;
+    const tick = async () => {
+        await loadBases();
+        const kb = state.bases.find(b => same(b.id, kbId));
+        if (kb && kb.readyDocumentCount > baseline) return;
+        if (Date.now() < deadline) readinessPoll = setTimeout(tick, READINESS_POLL_MS);
+    };
+    readinessPoll = setTimeout(tick, READINESS_POLL_MS);
+}
+
 async function loadBases() {
     try {
         const bases = await api.knowledgeBases();
@@ -279,6 +297,7 @@ async function upload(event) {
         $('uploadForm').reset();
         fileChanged();
         renderUploads();
+        watchReadiness(kb.id, kb.readyDocumentCount ?? 0);
     } catch (error) {
         $('uploadStatus').textContent = `Upload failed (${error.message}). Your selection is retained; try again.`;
         console.error(error);
