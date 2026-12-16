@@ -100,7 +100,7 @@ The architecture separates business logic from infrastructure concerns, allowing
 | `domain` | Domain models, aggregates, value objects, business rules, and repository abstractions |
 | `application` | Use cases, application services, ports, and business workflow orchestration |
 | `adapter` | Inbound and outbound implementations connecting the application core to external technologies |
-| `infrastructure` | Shared abstractions, reusable building blocks, and cross-cutting technical foundations |
+| `infrastructure` | Shared abstractions, reusable building blocks, and cross-cutting technical foundations, including `MessagePublisher` and the transactional outbox's `OutboxRepository` |
 
 ```mermaid
 flowchart TB
@@ -127,14 +127,20 @@ flowchart TB
         APP --> PORTS
     end
 
+    subgraph Shared["Shared Infrastructure"]
+        PUBLISHER_API[MessagePublisher]
+        OUTBOX_API[OutboxRepository]
+    end
+
     subgraph Outbound["Outbound Adapters"]
         AI[Spring AI]
         RETRIEVAL[Vector / Hybrid Retrieval]
         NLP[NLP Chunking]
         PDF[PDF Extraction]
         FILE[File Storage]
-        MSG[Message Publisher]
-        DB[Persistence]
+        MSG[RabbitMQ Message Publisher]
+        RELAY[Outbox Relay and Cleanup]
+        DB[JPA Persistence incl. Outbox]
         CLASSIFICATION[Rule-Based Query Classifier]
         WS[WebSocket]
     end
@@ -145,12 +151,17 @@ flowchart TB
     RABBIT_IN --> CONSUMER
     CONSUMER --> EVENTS
 
+    APP --> PUBLISHER_API
+    PUBLISHER_API --- MSG
+    MSG -->|ingestion events| OUTBOX_API
+    RELAY --> OUTBOX_API
+    OUTBOX_API --- DB
+
     PORTS --- AI
     PORTS --- RETRIEVAL
     PORTS --- NLP
     PORTS --- PDF
     PORTS --- FILE
-    PORTS --- MSG
     PORTS --- DB
     PORTS --- CLASSIFICATION
     PORTS --- WS
@@ -165,22 +176,26 @@ flowchart TB
     PDF --> PDFBOX[Apache PDFBox]
     PDF --> OCR[Tesseract OCR]
     FILE --> FS[(File System)]
-    MSG --> RABBIT_OUT[RabbitMQ]
+    MSG -.->|KB and chat events, direct| RABBIT_OUT[RabbitMQ]
+    RELAY -->|publisher confirms| RABBIT_OUT
     DB --> PG
     WS --> UI_OUT[Web UI]
 
     classDef inbound fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
     classDef core fill:#3b2d63,stroke:#a78bfa,color:#ffffff
+    classDef shared fill:#5b3a1e,stroke:#f59e0b,color:#ffffff
     classDef outbound fill:#164e3e,stroke:#34d399,color:#ffffff
     classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
 
     class REST,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,DOM,PORTS core
-    class AI,RETRIEVAL,NLP,PDF,FILE,MSG,DB,CLASSIFICATION,WS outbound
+    class PUBLISHER_API,OUTBOX_API shared
+    class AI,RETRIEVAL,NLP,PDF,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
     class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
     style Core fill:#251d38,stroke:#a78bfa,color:#ffffff
+    style Shared fill:#2e2112,stroke:#f59e0b,color:#ffffff
     style Outbound fill:#142e26,stroke:#34d399,color:#ffffff
 ```
 
@@ -193,11 +208,11 @@ flowchart TB
 | Java | Backend development |
 | Spring Boot | Application framework |
 | Spring AI | AI model and vector store integration |
-| Spring Data JPA | Relational persistence |
-| PostgreSQL | Database |
+| Spring Data JPA | Relational persistence, including the transactional outbox |
+| PostgreSQL | Database and transactional outbox (`SKIP LOCKED` polling) |
 | pgvector | Vector storage and similarity search |
 | ParadeDB | BM25 lexical search |
-| RabbitMQ | Asynchronous messaging |
+| RabbitMQ | Asynchronous messaging with publisher confirms |
 | Ollama | Local AI model inference and embeddings |
 | OpenAI API | Optional cloud inference and embeddings |
 | Apache PDFBox | PDF text extraction |
@@ -277,22 +292,30 @@ OpenAI requires internet access, an [API key](https://platform.openai.com/api-ke
 ### Document Ingestion
 
 ```text
-PDF Upload
-    ↓
+PDF Upload                    ── commits document + DocumentRegistered (outbox)
+    ⇣
+Ingestion Job Start           ── commits job + IngestionJobStarted (outbox)
+    ⇣
 Text Extraction
     ↓
 OCR Fallback (if required)
     ↓
-Text Normalization
-    ↓
+Text Normalization            ── commits page texts + progress + DocumentTextExtracted (outbox)
+    ⇣
 Semantic Chunking
     ↓
 Embedding Generation
     ↓
-Document Indexing
+Document Indexing             ── commits DocumentVectorIndexed (outbox)
     ├── Vector Index (pgvector)
     └── Lexical Index (BM25, when enabled)
+    ⇣
+Job COMPLETED
+
+⇣  event relayed from the outbox to RabbitMQ (publisher confirms) and consumed by the next stage
 ```
+
+A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries and delivery guarantees.
 
 ### Question Answering
 
@@ -477,7 +500,7 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 
 | Volume | Purpose |
 |---|---|
-| Database volume | Database records, document vectors, and search indexes |
+| Database volume | Database records, document vectors, search indexes, and pending outbox events |
 | `ollama_data` | Downloaded AI models |
 | `documents_data` | Uploaded documents |
 
@@ -499,7 +522,59 @@ If an upload fails and its transaction rolls back, the stored file is deleted im
 
 Ingestion events go through a PostgreSQL transactional outbox. No extra infrastructure is involved.
 
-- **Write.** Publishing an ingestion event inserts a row into `HEX_OUTBOX_MESSAGES` in the caller's database transaction. The business change and its event commit or roll back together. Called without a transaction, the row is written in a short transaction of its own.
+```mermaid
+flowchart LR
+    SERVICE[Application Service]
+    HANDLERS[Ingestion Event Handlers]
+
+    subgraph TX["One database transaction"]
+        CHANGE[Business change]
+        ROW[Outbox row]
+    end
+
+    subgraph Messaging["RabbitMQ Messaging Adapter"]
+        PUBLISHER[RabbitMqMessagePublisher]
+        RELAY[Scheduled Outbox Relay]
+        CLEANUP[Outbox Cleanup]
+        CONSUMER[Message Consumer]
+    end
+
+    REPO[OutboxRepository]
+    JPA[JPA Outbox Repository]
+    RABBIT[RabbitMQ]
+
+    SERVICE --> CHANGE
+    SERVICE -->|MessagePublisher| PUBLISHER
+    PUBLISHER -->|ingestion events| REPO
+    PUBLISHER -.->|KB and chat events, direct| RABBIT
+    REPO --- JPA
+    JPA --> ROW
+    RELAY -->|claim due rows, SKIP LOCKED| REPO
+    RELAY -->|publish, await confirm| RABBIT
+    CLEANUP -->|delete published rows after retention| REPO
+    RABBIT --> CONSUMER
+    CONSUMER --> HANDLERS
+    HANDLERS --> SERVICE
+
+    classDef core fill:#3b2d63,stroke:#a78bfa,color:#ffffff
+    classDef outbound fill:#164e3e,stroke:#34d399,color:#ffffff
+    classDef shared fill:#5b3a1e,stroke:#f59e0b,color:#ffffff
+    classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
+
+    class SERVICE,HANDLERS core
+    class PUBLISHER,RELAY,CLEANUP,CONSUMER,JPA outbound
+    class REPO shared
+    class CHANGE,ROW,RABBIT external
+
+    style TX fill:#1e293b,stroke:#94a3b8,color:#ffffff,stroke-dasharray: 5 5
+    style Messaging fill:#142e26,stroke:#34d399,color:#ffffff
+```
+
+- **Components.**
+  - `RabbitMqMessagePublisher` (the `MessagePublisher`), `OutboxRelay` and `OutboxCleanup` are in the RabbitMQ messaging adapter.
+  - They depend only on the shared `OutboxRepository` interface in `infrastructure/messaging/outbox`.
+  - The JPA persistence adapter implements it on `HEX_OUTBOX_MESSAGES`. It uses native PostgreSQL SQL for `INSERT … ON CONFLICT DO NOTHING` and `FOR UPDATE SKIP LOCKED`, dirty checking for status updates, and JPQL for the cleanup.
+- **Write.** Publishing an ingestion event appends a row in the caller's database transaction, so the business change and its event commit or roll back together. Called without a transaction, the row is written in a short transaction of its own. Appending the same `MessageId` again with identical content is skipped without failing the caller's transaction. Different content under the same id is rejected as a bug.
 - **Relay.** A scheduled poller claims due rows in insertion order with `SELECT … FOR UPDATE SKIP LOCKED` and sends them one at a time to the existing exchange (routing key `messages`). It uses publisher confirms and mandatory returns.
   - A row is marked published only after a positive broker ack.
   - A nack, confirm timeout, unroutable return or connection failure keeps the row pending, records `ATTEMPTS` and `LAST_ERROR`, and schedules a retry with exponential backoff. Rows are never dropped.
@@ -685,6 +760,7 @@ Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` exte
 - Large local models may require significant RAM or GPU memory; multiple models may trigger eviction and reloading.
 - Cloud AI providers require network access and may incur usage costs.
 - Switching embedding models requires reindexing and may require a vector schema migration.
+- Ingestion events are delivered at-least-once. A message that still fails after the consumer's retries is rejected and not dead-lettered, and its job stays `RUNNING`. Dead-letter handling and stuck-job recovery are not implemented yet.
 - AMD GPU acceleration under WSL2 depends on hardware and runtime compatibility.
 
 ---

@@ -3,6 +3,9 @@ package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.infrastructure.messaging.MessageId;
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxMessage;
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -52,7 +55,7 @@ class OutboxRelayTest {
             new OutboxConfigurationProperties.Backoff(Duration.ofSeconds(2), 2.0, Duration.ofMinutes(5)),
             new OutboxConfigurationProperties.Cleanup(Duration.ofHours(1), Duration.ofDays(7)));
 
-    private OutboxStore outbox;
+    private OutboxRepository outbox;
     private RabbitTemplate rabbitTemplate;
     private PlatformTransactionManager transactionManager;
     private JacksonJsonMessageConverter converter;
@@ -60,7 +63,7 @@ class OutboxRelayTest {
 
     @BeforeEach
     void setUp() {
-        outbox = mock(OutboxStore.class);
+        outbox = mock(OutboxRepository.class);
         rabbitTemplate = mock(RabbitTemplate.class);
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
@@ -162,7 +165,7 @@ class OutboxRelayTest {
                 DocumentRegistered.record(DocumentId.generate(), KnowledgeBaseId.generate(), "doc.pdf");
         final String payload =
                 new String(converter.toMessage(event, new MessageProperties()).getBody(), StandardCharsets.UTF_8);
-        givenPending(new OutboxMessage(1L, event.id().asText(), DocumentRegistered.class.getName(), payload, 0));
+        givenPending(new OutboxMessage(1L, event.id(), DocumentRegistered.class.getName(), payload, 0));
         givenBroker((message, correlation) -> correlation.getFuture().complete(new CorrelationData.Confirm(true, null)));
 
         relay.relay();
@@ -191,7 +194,7 @@ class OutboxRelayTest {
     }
 
     private static OutboxMessage row(final long id, final int attempts) {
-        return new OutboxMessage(id, "00000000-0000-0000-0000-00000000000" + id, DocumentRegistered.class.getName(),
-                "{}", attempts);
+        return new OutboxMessage(id, MessageId.from("00000000-0000-0000-0000-00000000000" + id),
+                DocumentRegistered.class.getName(), "{}", attempts);
     }
 }

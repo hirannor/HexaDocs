@@ -1,5 +1,6 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,10 +17,10 @@ class OutboxCleanup {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OutboxCleanup.class);
 
-    private final OutboxStore outbox;
+    private final OutboxRepository outbox;
     private final Duration retention;
 
-    OutboxCleanup(final OutboxStore outbox, final OutboxConfigurationProperties properties) {
+    OutboxCleanup(final OutboxRepository outbox, final OutboxConfigurationProperties properties) {
         this.outbox = outbox;
         this.retention = properties.cleanup().retention();
     }

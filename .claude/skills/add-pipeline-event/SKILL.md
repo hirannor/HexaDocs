@@ -16,7 +16,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Put application events in `application/<ctx>/service/`. Use `DomainEvent` only when an aggregate raises the event through `addEvent`.
 2. **Register for RabbitMQ.**
    - Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it and the message is rejected after retries.
-   - Add each new ingestion event class to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. That way it goes through the transactional outbox (stored with the producing transaction and relayed with publisher confirms) instead of being sent directly. Delivery is at-least-once, so the consumer must be idempotent.
+   - Add each new ingestion event class to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. That way it goes through the transactional outbox: stored through `OutboxRepository` with the producing transaction, then relayed with publisher confirms instead of being sent directly. Delivery is at-least-once, so the consumer must be idempotent. Only non-ingestion events (knowledge base, chat) stay out of the set.
 3. **Command and use case.** Add `record DoX(CommandId id, IngestionJobId ingestionJobId, …) implements Command` with `issue(..)`, and a use-case interface (nominalized name, Javadoc) in `usecase/`.
 4. **Stage service.**
    - Package-private `@Service` that loads its inputs through ports and publishes `XDone` via `MessagePublisher`.

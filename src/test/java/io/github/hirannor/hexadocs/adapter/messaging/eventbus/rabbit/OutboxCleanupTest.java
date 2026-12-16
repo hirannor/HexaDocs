@@ -1,5 +1,6 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -15,7 +16,7 @@ class OutboxCleanupTest {
     @Test
     void deletesPublishedRowsOlderThanTheRetention() {
         final Duration retention = Duration.ofDays(7);
-        final OutboxStore outbox = mock(OutboxStore.class);
+        final OutboxRepository outbox = mock(OutboxRepository.class);
         final OutboxCleanup cleanup = new OutboxCleanup(outbox, new OutboxConfigurationProperties(
                 new OutboxConfigurationProperties.Relay(Duration.ofSeconds(1), 50, Duration.ofSeconds(5)),
                 new OutboxConfigurationProperties.Backoff(Duration.ofSeconds(2), 2.0, Duration.ofMinutes(5)),

@@ -1,5 +1,7 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxMessage;
+import io.github.hirannor.hexadocs.infrastructure.messaging.outbox.OutboxRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
@@ -28,11 +30,12 @@ import java.util.concurrent.TimeoutException;
 import static io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit.RabbitMqMessagingConfiguration.MESSAGE_QUEUE_RK;
 
 /**
- * Relays pending outbox rows to RabbitMQ with publisher confirms.
+ * Relays pending outbox messages from the {@link OutboxRepository} to RabbitMQ with publisher confirms.
  * <ul>
- *     <li>Each tick claims one batch of due rows in insertion order with {@code FOR UPDATE SKIP LOCKED}, in one
- *     transaction. The row locks and the connection are held until the whole batch is sent, so a tick can last up
- *     to about batch size × confirm timeout when the broker acknowledges slowly.</li>
+ *     <li>Each tick claims one batch of due messages in insertion order, in one transaction. The claimed rows stay
+ *     locked (other relays skip them) and the connection is held until the whole batch is sent and its outcome
+ *     recorded, so a tick can last up to about batch size × confirm timeout when the broker acknowledges
+ *     slowly.</li>
  *     <li>Rows are sent one at a time. A row is marked published only after a positive broker ack without a return.
  *     A nack, confirm timeout, unroutable return or send failure keeps it pending, records the attempt and error,
  *     schedules the next attempt with exponential backoff, and ends the batch. Rows are never dropped.</li>
@@ -45,14 +48,14 @@ class OutboxRelay {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OutboxRelay.class);
 
-    private final OutboxStore outbox;
+    private final OutboxRepository outbox;
     private final RabbitTemplate rabbitTemplate;
     private final RabbitMqConfigurationProperties rabbitProperties;
     private final OutboxConfigurationProperties.Relay relaySettings;
     private final OutboxConfigurationProperties.Backoff backoff;
     private final TransactionOperations transactions;
 
-    OutboxRelay(final OutboxStore outbox, final RabbitTemplate rabbitTemplate,
+    OutboxRelay(final OutboxRepository outbox, final RabbitTemplate rabbitTemplate,
                 final RabbitMqConfigurationProperties rabbitProperties,
                 final OutboxConfigurationProperties outboxProperties,
                 final PlatformTransactionManager transactionManager) {
@@ -82,7 +85,8 @@ class OutboxRelay {
 
             outbox.markPublished(message.id(), Instant.now());
 
-            LOGGER.debug("Outbox message relayed | messageId={} | type={}", message.messageId(), message.type());
+            LOGGER.debug("Outbox message relayed | messageId={} | type={}", message.messageId().asText(),
+                    message.type());
         }
     }
 
@@ -92,7 +96,7 @@ class OutboxRelay {
      * @return the failure reason, or empty after a positive ack without a return
      */
     private Optional<String> send(final OutboxMessage message) {
-        final CorrelationData correlation = new CorrelationData(message.messageId());
+        final CorrelationData correlation = new CorrelationData(message.messageId().asText());
         final Duration timeout = relaySettings.confirmTimeout();
 
         try {
@@ -133,7 +137,7 @@ class OutboxRelay {
         outbox.markFailed(message.id(), attempts, nextAttemptAt, error);
 
         LOGGER.warn("Outbox message relay failed | messageId={} | type={} | attempts={} | nextAttemptAt={} | error={}",
-                message.messageId(), message.type(), attempts, nextAttemptAt, error);
+                message.messageId().asText(), message.type(), attempts, nextAttemptAt, error);
     }
 
     private static Message toAmqpMessage(final OutboxMessage message) {
@@ -142,7 +146,7 @@ class OutboxRelay {
         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         properties.setContentEncoding(StandardCharsets.UTF_8.name());
         properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-        properties.setMessageId(message.messageId());
+        properties.setMessageId(message.messageId().asText());
         properties.setHeader(AbstractJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME, message.type());
 
         return new Message(message.payload().getBytes(StandardCharsets.UTF_8), properties);
