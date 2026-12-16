@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -14,29 +15,29 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
- * Maps exceptions to HTTP statuses for the REST adapter. Spring MVC's own exceptions (405, 413, missing
- * parameters, unreadable bodies, ...) keep their framework status and only get the common body.
+ * Maps exceptions to RFC 9457 problem details. Spring MVC's own exceptions (405, 413, missing parameters, ...)
+ * keep the status and headers the framework gives them.
  */
 @RestControllerAdvice
 class RestExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger(RestExceptionHandler.class);
 
-    static final String UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred";
+    static final String UNEXPECTED_ERROR_DETAIL = "An unexpected error occurred";
 
     @ExceptionHandler({KnowledgeBaseNotFound.class, ConversationNotFound.class})
-    ResponseEntity<Object> handleNotFound(final RuntimeException exception) {
-        return respond(HttpStatus.NOT_FOUND, exception.getMessage());
+    ProblemDetail handleNotFound(final RuntimeException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    ResponseEntity<Object> handleBadRequest(final IllegalArgumentException exception) {
-        return respond(HttpStatus.BAD_REQUEST, exception.getMessage());
+    ProblemDetail handleBadRequest(final IllegalArgumentException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Object> handleUnexpected(final Exception exception) {
+    ProblemDetail handleUnexpected(final Exception exception) {
         LOGGER.error("Unexpected error while handling request", exception);
-        return respond(HttpStatus.INTERNAL_SERVER_ERROR, UNEXPECTED_ERROR_MESSAGE);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, UNEXPECTED_ERROR_DETAIL);
     }
 
     @Override
@@ -44,26 +45,12 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
                                                              final HttpHeaders headers,
                                                              final HttpStatusCode statusCode,
                                                              final WebRequest request) {
-        final HttpStatus status = HttpStatus.resolve(statusCode.value());
-        final String reason = status != null ? status.getReasonPhrase() : "Error";
-
-        final String message;
-        if (statusCode.is5xxServerError()) {
-            LOGGER.error("Request failed | status={}", statusCode.value(), exception);
-            message = UNEXPECTED_ERROR_MESSAGE;
-        } else if (exception instanceof org.springframework.web.ErrorResponse framework
-                && framework.getBody().getDetail() != null) {
-            message = framework.getBody().getDetail();
-        } else {
-            message = reason;
+        if (!statusCode.is5xxServerError()) {
+            return super.handleExceptionInternal(exception, body, headers, statusCode, request);
         }
 
-        return ResponseEntity.status(statusCode).headers(headers)
-                .body(new ErrorResponse(statusCode.value(), reason, message));
-    }
-
-    private static ResponseEntity<Object> respond(final HttpStatus status, final String message) {
-        return ResponseEntity.status(status)
-                .body(new ErrorResponse(status.value(), status.getReasonPhrase(), message));
+        LOGGER.error("Request failed | status={}", statusCode.value(), exception);
+        return super.handleExceptionInternal(exception,
+                ProblemDetail.forStatusAndDetail(statusCode, UNEXPECTED_ERROR_DETAIL), headers, statusCode, request);
     }
 }

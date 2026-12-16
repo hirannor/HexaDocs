@@ -2,7 +2,7 @@ async function errorMessage(response) {
     const fallback = `Request failed (${response.status})`;
     try {
         const body = await response.json();
-        return typeof body?.message === 'string' && body.message.trim() ? body.message : fallback;
+        return typeof body?.detail === 'string' && body.detail.trim() ? body.detail : fallback;
     } catch {
         return fallback;
     }

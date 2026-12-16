@@ -4,9 +4,12 @@ import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,37 +19,37 @@ class RestExceptionHandlerTest {
 
     @Test
     void mapsKnowledgeBaseNotFoundTo404() {
-        assertError(handler.handleNotFound(new KnowledgeBaseNotFound("Knowledge base not found with id x")),
+        assertProblem(handler.handleNotFound(new KnowledgeBaseNotFound("Knowledge base not found with id x")),
                 HttpStatus.NOT_FOUND, "Knowledge base not found with id x");
     }
 
     @Test
     void mapsConversationNotFoundTo404() {
-        assertError(handler.handleNotFound(new ConversationNotFound("missing")), HttpStatus.NOT_FOUND, "missing");
+        assertProblem(handler.handleNotFound(new ConversationNotFound("missing")), HttpStatus.NOT_FOUND, "missing");
     }
 
     @Test
     void mapsIllegalArgumentTo400() {
-        assertError(handler.handleBadRequest(new IllegalArgumentException("File is empty")), HttpStatus.BAD_REQUEST,
-                "File is empty");
+        assertProblem(handler.handleBadRequest(new IllegalArgumentException("File is empty")),
+                HttpStatus.BAD_REQUEST, "File is empty");
     }
 
     @Test
     void hidesDetailsOfUnexpectedErrors() {
-        final ResponseEntity<Object> response = handler.handleUnexpected(
+        final ProblemDetail problem = handler.handleUnexpected(
                 new IllegalStateException("jdbc:postgresql://db/secret C:\\storage\\file.pdf"));
 
-        assertError(response, HttpStatus.INTERNAL_SERVER_ERROR, RestExceptionHandler.UNEXPECTED_ERROR_MESSAGE);
+        assertProblem(problem, HttpStatus.INTERNAL_SERVER_ERROR, RestExceptionHandler.UNEXPECTED_ERROR_DETAIL);
     }
 
     @Test
-    void keepsFrameworkStatusForMethodNotAllowed() throws Exception {
+    void keepsFrameworkStatusAndHeadersForMethodNotAllowed() throws Exception {
         final ResponseEntity<Object> response = handler.handleException(
-                new HttpRequestMethodNotSupportedException("GET"), null);
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST")), null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
-        assertThat(response.getBody()).isInstanceOf(ErrorResponse.class);
-        assertThat(((ErrorResponse) response.getBody()).status()).isEqualTo(405);
+        assertThat(response.getHeaders().getAllow()).isNotEmpty();
+        assertThat(response.getBody()).isInstanceOf(ProblemDetail.class);
     }
 
     @Test
@@ -54,12 +57,21 @@ class RestExceptionHandlerTest {
         final ResponseEntity<Object> response = handler.handleException(new MaxUploadSizeExceededException(1L), null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
-        assertThat(((ErrorResponse) response.getBody()).error()).isNotBlank();
+        assertThat(response.getBody()).isInstanceOf(ProblemDetail.class);
     }
 
-    private static void assertError(final ResponseEntity<Object> response, final HttpStatus status,
-                                    final String message) {
-        assertThat(response.getStatusCode()).isEqualTo(status);
-        assertThat(response.getBody()).isEqualTo(new ErrorResponse(status.value(), status.getReasonPhrase(), message));
+    @Test
+    void sanitizesFrameworkServerErrors() throws Exception {
+        final ResponseEntity<Object> response = handler.handleException(
+                new org.springframework.web.context.request.async.AsyncRequestTimeoutException(), null);
+
+        assertThat(response.getStatusCode().is5xxServerError()).isTrue();
+        assertThat(((ProblemDetail) response.getBody()).getDetail())
+                .isEqualTo(RestExceptionHandler.UNEXPECTED_ERROR_DETAIL);
+    }
+
+    private static void assertProblem(final ProblemDetail problem, final HttpStatus status, final String detail) {
+        assertThat(problem.getStatus()).isEqualTo(status.value());
+        assertThat(problem.getDetail()).isEqualTo(detail);
     }
 }
