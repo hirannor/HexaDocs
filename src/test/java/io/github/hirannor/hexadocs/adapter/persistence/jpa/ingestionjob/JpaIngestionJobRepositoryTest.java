@@ -34,6 +34,15 @@ class JpaIngestionJobRepositoryTest {
     }
 
     @Test
+    void countByKnowledgeBaseIdAndStatusMapsIdAndStatus() {
+        final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
+        when(ingestionJobs.countByKnowledgeBaseIdAndStatus(knowledgeBaseId.asText(), JobStatusEntity.COMPLETED))
+                .thenReturn(4L);
+
+        assertThat(repository.countByKnowledgeBaseIdAndStatus(knowledgeBaseId, JobStatus.COMPLETED)).isEqualTo(4L);
+    }
+
+    @Test
     void findByIdForUpdateUsesTheLockingQueryAndMapsProgress() {
         final IngestionJobEntity entity = entity(JobStatusEntity.RUNNING, 2);
         when(ingestionJobs.findForUpdateByIngestionJobId(entity.getIngestionJobId())).thenReturn(Optional.of(entity));
