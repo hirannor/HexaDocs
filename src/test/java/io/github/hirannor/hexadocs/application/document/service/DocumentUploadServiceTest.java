@@ -9,6 +9,7 @@ import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
 import io.github.hirannor.hexadocs.domain.document.UploadDocument;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBase;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseRepository;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +31,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DocumentUploadServiceTest {
@@ -66,6 +68,16 @@ class DocumentUploadServiceTest {
 
     private void complete(final int status) {
         TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCompletion(status));
+    }
+
+    @Test
+    void unknownKnowledgeBaseIsRejectedAsNotFound() {
+        when(knowledgeBases.findById(any())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service(storage).upload(command(), new byte[]{1}))
+                .isInstanceOf(KnowledgeBaseNotFound.class);
+
+        verifyNoInteractions(metadata, storage, messages);
     }
 
     @Test

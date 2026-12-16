@@ -229,7 +229,7 @@ async function create(event) {
             await selectConversation(conversation);
         }
     } catch (error) {
-        $('dialogError').textContent = 'Creation failed. Please try again.';
+        $('dialogError').textContent = `Creation failed (${error.message}). Please try again.`;
         console.error(error);
     } finally {
         state.creating = false;
@@ -278,7 +278,7 @@ async function upload(event) {
         fileChanged();
         renderUploads();
     } catch (error) {
-        $('uploadStatus').textContent = 'Upload failed. Your selection is retained; try again.';
+        $('uploadStatus').textContent = `Upload failed (${error.message}). Your selection is retained; try again.`;
         console.error(error);
     } finally {
         state.uploading = false;

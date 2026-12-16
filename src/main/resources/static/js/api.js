@@ -1,6 +1,16 @@
+async function errorMessage(response) {
+    const fallback = `Request failed (${response.status})`;
+    try {
+        const body = await response.json();
+        return typeof body?.message === 'string' && body.message.trim() ? body.message : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
 async function request(path, options = {}) {
     const response = await fetch(path, options);
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    if (!response.ok) throw new Error(await errorMessage(response));
     return response.json();
 }
 
