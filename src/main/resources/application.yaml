@@ -22,6 +22,11 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # Publisher confirms and returns: the outbox relay marks a row published only after a positive ack.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 
   datasource:
     driver-class-name: org.postgresql.Driver
@@ -74,6 +79,18 @@ messaging:
     queue: messages.queue
     retry:
       max-attempts: 3
+  outbox:
+    relay:
+      poll-interval: ${OUTBOX_POLL_INTERVAL:PT1S}
+      batch-size: ${OUTBOX_BATCH_SIZE:50}
+      confirm-timeout: ${OUTBOX_CONFIRM_TIMEOUT:PT5S}
+    backoff:
+      initial-delay: ${OUTBOX_BACKOFF_INITIAL_DELAY:PT2S}
+      multiplier: ${OUTBOX_BACKOFF_MULTIPLIER:2.0}
+      max-delay: ${OUTBOX_BACKOFF_MAX_DELAY:PT5M}
+    cleanup:
+      interval: ${OUTBOX_CLEANUP_INTERVAL:PT1H}
+      retention: ${OUTBOX_RETENTION:P7D}
 
 adapter:
   messaging: rabbitmq

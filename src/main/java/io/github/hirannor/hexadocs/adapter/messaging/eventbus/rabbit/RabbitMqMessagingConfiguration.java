@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
         havingValue = "rabbitmq"
 )
 @EnableScheduling
-@EnableConfigurationProperties(RabbitMqConfigurationProperties.class)
+@EnableConfigurationProperties({RabbitMqConfigurationProperties.class, OutboxConfigurationProperties.class})
 public class RabbitMqMessagingConfiguration {
 
     public static final String MESSAGE_QUEUE_RK = "messages";

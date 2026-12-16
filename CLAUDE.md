@@ -40,6 +40,12 @@ Dependency direction: `adapter → application → domain`. All layers may use `
 
 ## Event flow
 Services publish through `MessagePublisher`. Messages go to RabbitMQ (one exchange and queue, routing key `messages`), then `RabbitMqMessageListener` hands them to Spring's `ApplicationEventPublisher`, which calls the `@EventListener`s.
+- Ingestion events go through a transactional outbox (`HEX_OUTBOX_MESSAGES`):
+  - `publish` inserts a row in the caller's transaction, or in its own short transaction if there is none.
+  - `OutboxRelay` sends rows with publisher confirms and backoff.
+  - Delivery is at-least-once, so consumers must stay idempotent.
+- A new ingestion event type **must** be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. Unlisted types (`KnowledgeBaseCreated`, `AnswerGenerated`) are sent directly.
+- Keep OCR, parsing and embedding calls outside database transactions. Write a stage's result and its success event in one short transaction (see `DocumentTextExtractionService`).
 Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | …Failed → DocumentVectorIndexed | …Failed → job COMPLETED/FAILED`.
 - A new event type's package **must** be added to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
 - Pipeline-stage services catch exceptions and publish a `*Failed` event instead of throwing.

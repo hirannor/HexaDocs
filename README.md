@@ -69,6 +69,9 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 ### ⚡ Event-Driven Processing
 
 - RabbitMQ-based asynchronous messaging
+- Transactional outbox for ingestion events: an event is stored in the same database transaction as the change
+  that produces it and relayed to RabbitMQ with publisher confirms, so it is never sent for a rolled-back change and
+  never lost for a committed one (see [Event Delivery](#-event-delivery))
 - Decoupled document ingestion and embedding workflows
 - Event-driven communication between processing stages
 - Idempotent ingestion consumers: redelivered events never create a second job per document, re-run a finished
@@ -492,6 +495,62 @@ If an upload fails and its transaction rolls back, the stored file is deleted im
 
 ---
 
+## 📨 Event Delivery
+
+Ingestion events go through a PostgreSQL transactional outbox. No extra infrastructure is involved.
+
+- **Write.** Publishing an ingestion event inserts a row into `HEX_OUTBOX_MESSAGES` in the caller's database transaction. The business change and its event commit or roll back together. Called without a transaction, the row is written in a short transaction of its own.
+- **Relay.** A scheduled poller claims due rows in insertion order with `SELECT … FOR UPDATE SKIP LOCKED` and sends them one at a time to the existing exchange (routing key `messages`). It uses publisher confirms and mandatory returns.
+  - A row is marked published only after a positive broker ack.
+  - A nack, confirm timeout, unroutable return or connection failure keeps the row pending, records `ATTEMPTS` and `LAST_ERROR`, and schedules a retry with exponential backoff. Rows are never dropped.
+- **Duration.** A relay batch holds its row locks and one database connection until every message in it has been sent and confirmed. That is up to about batch size × confirm timeout when the broker acknowledges slowly. A batch ends at its first failure.
+- **Cleanup.** Published rows older than the retention are deleted. Pending rows are never deleted.
+- **Uploads** no longer depend on RabbitMQ. With the broker down, an upload still returns `202 Accepted` and its event waits in the outbox until the broker is back, including across application restarts.
+
+### Routing
+
+| Messages | Delivery |
+|---|---|
+| `DocumentRegistered`, `IngestionJobStarted`, `DocumentTextExtracted`, `DocumentTextExtractionFailed`, `DocumentVectorIndexed`, `DocumentVectorIndexingFailed` | Transactional outbox |
+| `KnowledgeBaseCreated`, `AnswerGenerated` | Sent directly to RabbitMQ, as before |
+
+A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`, as well as to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
+
+### Delivery semantics and ordering
+
+- **At-least-once.** If the relay crashes, or its transaction fails after the broker ack but before the row is marked published, the message is sent again. The idempotent ingestion consumers absorb such duplicates. The AMQP `message-id` equals the event's `MessageId`, which is also the row's `MESSAGE_ID`.
+- **Ordering.** Rows are polled in insertion order, but there is no strict global order:
+  - a row that is backing off is overtaken by later rows
+  - several application instances relay concurrently
+  - transactions can commit out of sequence order
+
+  The pipeline needs only per-job causal order. That holds because each stage event is produced only by consuming the previous one.
+
+### Transaction boundaries
+
+| Step | Transaction |
+|---|---|
+| Upload | One transaction: `HEX_DOCUMENTS` row, stored file (deleted on rollback) and `DocumentRegistered` |
+| Job start | One transaction: `HEX_INGESTION_JOBS` row and `IngestionJobStarted` |
+| Text extraction | Loading the file, PDF parsing and OCR run outside any transaction. Then one short transaction writes the page texts (`HEX_DOCUMENT_TEXTS`), the job's text-extraction progress and `DocumentTextExtracted`. If it fails, all three roll back, and `DocumentTextExtractionFailed` is written afterwards in its own transaction. |
+| Vector indexing | Chunking, embedding and vector writes run outside any transaction. Re-indexing is idempotent (deterministic vector ids, obsolete chunks removed), so a crash before the event is stored simply re-runs indexing on redelivery. `DocumentVectorIndexed` / `DocumentVectorIndexingFailed` are written in their own short transaction. |
+| Complete / fail | One transaction updating the job |
+
+Dead-letter handling and recovery of stuck jobs are not part of the outbox.
+
+| Variable | Default | Description |
+|---|---|---|
+| `OUTBOX_POLL_INTERVAL` | `PT1S` | Delay between relay runs |
+| `OUTBOX_BATCH_SIZE` | `50` | Maximum rows claimed per run |
+| `OUTBOX_CONFIRM_TIMEOUT` | `PT5S` | Maximum wait for a publisher confirm |
+| `OUTBOX_BACKOFF_INITIAL_DELAY` | `PT2S` | Delay after the first failed attempt |
+| `OUTBOX_BACKOFF_MULTIPLIER` | `2.0` | Growth factor per further attempt |
+| `OUTBOX_BACKOFF_MAX_DELAY` | `PT5M` | Upper bound of the retry delay |
+| `OUTBOX_CLEANUP_INTERVAL` | `PT1H` | Delay between cleanup runs |
+| `OUTBOX_RETENTION` | `P7D` | Age after which published rows are deleted |
+
+---
+
 ## 🧪 OCR — Tesseract Setup
 
 HexaDocs uses Tesseract OCR as a fallback mechanism for PDF pages when embedded text layers are missing or corrupted.
@@ -598,6 +657,7 @@ HexaDocs provides application-level configuration for:
 - Text chunking
 - OCR languages and extraction parameters
 - Messaging and persistence adapters
+- Transactional outbox relay, retry backoff and retention
 
 Infrastructure configuration is managed through Docker Compose, environment variables in `.env`, and application configuration properties. Copy `.env.example` to `.env` if available, configure credentials and model settings, and restart the application after changes. When running directly from an IDE, supply the environment variables to the run configuration.
 

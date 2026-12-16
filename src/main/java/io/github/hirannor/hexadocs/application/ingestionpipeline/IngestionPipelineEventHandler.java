@@ -9,7 +9,6 @@ import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestio
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
-import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobStarting;
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
@@ -33,12 +32,13 @@ import java.util.function.Predicate;
  *     <li>A document gets at most one ingestion job (also enforced by a database constraint).</li>
  *     <li>Every event for a finished (COMPLETED or FAILED) job is skipped, so a finished job is never re-run or
  *     changed.</li>
- *     <li>Handling {@link DocumentTextExtracted} records the extraction on the job. After that, a duplicate
- *     {@link IngestionJobStarted} is not re-run and a {@link DocumentTextExtractionFailed} from a duplicate run
- *     cannot fail the job. With the single, ordered queue consumer, the successful run's
- *     {@link DocumentVectorIndexed} is always handled before a failure from a later duplicate indexing run.</li>
- *     <li>Events for a job that cannot be found yet are processed, because a job's started event can arrive before
- *     the transaction that created the job has committed.</li>
+ *     <li>Text extraction records its success on the job in the same transaction that stores the page texts and the
+ *     {@link DocumentTextExtracted} outbox row. After that, a duplicate {@link IngestionJobStarted} is not re-run and
+ *     a {@link DocumentTextExtractionFailed} from a duplicate run cannot fail the job. With the single, ordered queue
+ *     consumer, the successful run's {@link DocumentVectorIndexed} is always handled before a failure from a later
+ *     duplicate indexing run.</li>
+ *     <li>Events for a job that cannot be found are processed. Ingestion events are relayed through the outbox only
+ *     after the producing transaction has committed, so this is a safe default rather than an expected case.</li>
  * </ul>
  */
 @Component
@@ -50,7 +50,6 @@ public class IngestionPipelineEventHandler {
     private final IngestionJobCompleting ingestionJobCompleting;
     private final IngestionJobFailing ingestionJobFailing;
     private final IngestionJobDisplaying ingestionJobDisplaying;
-    private final IngestionJobProgressRecording ingestionJobProgress;
     private final DocumentVectorIndexing documentVectorIndexing;
     private final DocumentTextExtracting document;
 
@@ -58,14 +57,12 @@ public class IngestionPipelineEventHandler {
                                          final IngestionJobCompleting ingestionJobCompleting,
                                          final IngestionJobFailing ingestionJobFailing,
                                          final IngestionJobDisplaying ingestionJobDisplaying,
-                                         final IngestionJobProgressRecording ingestionJobProgress,
                                          final DocumentVectorIndexing documentVectorIndexing,
                                          final DocumentTextExtracting document) {
         this.ingestionJob = ingestionJob;
         this.ingestionJobCompleting = ingestionJobCompleting;
         this.ingestionJobFailing = ingestionJobFailing;
         this.ingestionJobDisplaying = ingestionJobDisplaying;
-        this.ingestionJobProgress = ingestionJobProgress;
         this.documentVectorIndexing = documentVectorIndexing;
         this.document = document;
     }
@@ -93,8 +90,6 @@ public class IngestionPipelineEventHandler {
         if (isSkipped(event, event.ingestionJobId(), IngestionJob::isFinished)) {
             return;
         }
-
-        ingestionJobProgress.markTextExtracted(event.ingestionJobId());
 
         documentVectorIndexing.index(
                 IndexDocument.issue(event.ingestionJobId(), event.knowledgeBaseId(), event.document()));

@@ -9,7 +9,6 @@ import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIn
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
-import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobStarting;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
@@ -23,13 +22,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.InOrder;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,7 +43,6 @@ class IngestionPipelineEventHandlerTest {
     private IngestionJobCompleting completing;
     private IngestionJobFailing failing;
     private IngestionJobDisplaying displaying;
-    private IngestionJobProgressRecording progress;
     private DocumentVectorIndexing indexing;
     private DocumentTextExtracting extracting;
     private IngestionPipelineEventHandler handler;
@@ -57,11 +53,9 @@ class IngestionPipelineEventHandlerTest {
         completing = mock(IngestionJobCompleting.class);
         failing = mock(IngestionJobFailing.class);
         displaying = mock(IngestionJobDisplaying.class);
-        progress = mock(IngestionJobProgressRecording.class);
         indexing = mock(DocumentVectorIndexing.class);
         extracting = mock(DocumentTextExtracting.class);
-        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, progress, indexing,
-                extracting);
+        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, indexing, extracting);
     }
 
     @Test
@@ -83,7 +77,7 @@ class IngestionPipelineEventHandlerTest {
         handler.handle(DocumentVectorIndexed.record(jobId, documentId, knowledgeBaseId, 3));
         handler.handle(DocumentVectorIndexingFailed.record(jobId, "boom"));
 
-        verifyNoInteractions(extracting, indexing, progress, completing, failing);
+        verifyNoInteractions(extracting, indexing, completing, failing);
     }
 
     @Test
@@ -101,14 +95,12 @@ class IngestionPipelineEventHandlerTest {
     }
 
     @Test
-    void textExtractedRecordsProgressBeforeIndexing() {
-        givenJob(JobStatus.RUNNING, false);
+    void textExtractedStartsIndexing() {
+        givenJob(JobStatus.RUNNING, true);
 
         handler.handle(DocumentTextExtracted.record(jobId, documentId, knowledgeBaseId));
 
-        final InOrder order = inOrder(progress, indexing);
-        order.verify(progress).markTextExtracted(jobId);
-        order.verify(indexing).index(any());
+        verify(indexing).index(any());
     }
 
     @Test

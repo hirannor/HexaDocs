@@ -65,7 +65,12 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
         return ingestionJobs.findById(jobId);
     }
 
+    /**
+     * Joins the caller's transaction instead of the class-level {@code REQUIRES_NEW}, so text extraction commits its
+     * page texts, this progress and its {@code DocumentTextExtracted} event together.
+     */
     @Override
+    @Transactional(propagation = Propagation.REQUIRED)
     public void markTextExtracted(final IngestionJobId jobId) {
         final IngestionJob job = ingestionJobs.findById(jobId)
                 .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
