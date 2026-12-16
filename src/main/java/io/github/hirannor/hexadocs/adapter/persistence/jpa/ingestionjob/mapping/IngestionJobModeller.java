@@ -38,7 +38,14 @@ public class IngestionJobModeller {
 
         entity.setTextExtracted(domain.textExtracted());
 
-        entity.setCreatedAt(Instant.now());
+        entity.setUpdatedAt(domain.updatedAt());
+
+        entity.setRecoveryAttempts(domain.recoveryAttempts());
+
+        // Set once on insert: UPDATED_AT tracks later changes.
+        if (entity.createdAt() == null) {
+            entity.setCreatedAt(Instant.now());
+        }
 
         return entity;
     }

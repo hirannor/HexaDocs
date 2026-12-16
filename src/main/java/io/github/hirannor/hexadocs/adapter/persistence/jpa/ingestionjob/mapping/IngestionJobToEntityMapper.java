@@ -26,6 +26,8 @@ public class IngestionJobToEntityMapper implements Function<IngestionJob, Ingest
 
         entity.setStatus(statusMapper.apply(job.status()));
         entity.setTextExtracted(job.textExtracted());
+        entity.setUpdatedAt(job.updatedAt());
+        entity.setRecoveryAttempts(job.recoveryAttempts());
 
         return entity;
     }

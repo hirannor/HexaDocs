@@ -20,6 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
+/**
+ * State changes load the job with a row lock ({@link IngestionJobRepository#findByIdForUpdate}), so they are decided
+ * on the latest committed state. A concurrent stall recovery therefore cannot be overwritten with a stale state, and
+ * a terminal state set by either side stays terminal.
+ */
 @Service
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 class IngestionJobService implements IngestionJobStarting, IngestionJobCompleting, IngestionJobFailing,
@@ -72,7 +77,7 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
     @Override
     @Transactional(propagation = Propagation.REQUIRED)
     public void markTextExtracted(final IngestionJobId jobId) {
-        final IngestionJob job = ingestionJobs.findById(jobId)
+        final IngestionJob job = ingestionJobs.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
 
         if (job.textExtracted()) {
@@ -90,7 +95,7 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
     public void complete(final IngestionJobId jobId) {
         log.info("Completing ingestion job | jobId={}", jobId.asText());
 
-        final IngestionJob job = ingestionJobs.findById(jobId)
+        final IngestionJob job = ingestionJobs.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
 
         job.complete();
@@ -107,7 +112,7 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
     public void fail(final FailIngestionJob command) {
         log.info("Failing ingestion job | jobId={}", command.ingestionJobId().asText());
 
-        final IngestionJob job = ingestionJobs.findById(command.ingestionJobId())
+        final IngestionJob job = ingestionJobs.findByIdForUpdate(command.ingestionJobId())
                 .orElseThrow(() -> new IllegalStateException("Job not found: " + command.ingestionJobId()));
 
         job.fail(command.error());

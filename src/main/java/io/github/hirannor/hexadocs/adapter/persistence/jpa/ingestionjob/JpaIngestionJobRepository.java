@@ -8,6 +8,7 @@ import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -37,6 +38,16 @@ class JpaIngestionJobRepository implements IngestionJobRepository {
     @Override
     public Optional<IngestionJob> findById(final IngestionJobId id) {
         return ingestionJobs.findByIngestionJobId(id.asText()).map(mapToDomain);
+    }
+
+    @Override
+    public Optional<IngestionJob> findByIdForUpdate(final IngestionJobId id) {
+        return ingestionJobs.findForUpdateByIngestionJobId(id.asText()).map(mapToDomain);
+    }
+
+    @Override
+    public List<IngestionJob> findStalledForUpdate(final Instant cutoff, final int limit) {
+        return ingestionJobs.findStalledForUpdate(cutoff, limit).stream().map(mapToDomain).toList();
     }
 
     @Override

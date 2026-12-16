@@ -15,7 +15,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Failure shape: `record XFailed(MessageId id, IngestionJobId ingestionJobId, String error)`.
    - Put application events in `application/<ctx>/service/`. Use `DomainEvent` only when an aggregate raises the event through `addEvent`.
 2. **Register for RabbitMQ.**
-   - Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it and the message is rejected after retries.
+   - Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it: the message is a poison message and is dead-lettered to `messages.dlq` at once, without retries.
    - Add each new ingestion event class to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. That way it goes through the transactional outbox: stored through `OutboxRepository` with the producing transaction, then relayed with publisher confirms instead of being sent directly. Delivery is at-least-once, so the consumer must be idempotent. Only non-ingestion events (knowledge base, chat) stay out of the set.
 3. **Command and use case.** Add `record DoX(CommandId id, IngestionJobId ingestionJobId, …) implements Command` with `issue(..)`, and a use-case interface (nominalized name, Javadoc) in `usecase/`.
 4. **Stage service.**
@@ -32,10 +32,17 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - send `XDone` on to the next stage;
    - send `XFailed` to `IngestionJobFailing.fail(FailIngestionJob.issue(..))`.
    - Every path must end in `IngestionJobCompleting` or `IngestionJobFailing`.
-6. **Branching by type** (ROADMAP: media type → extraction, document type → processing):
+   - **Idempotency (#32):** every event may arrive more than once, and may arrive late: redelivery, outbox at-least-once, a manual DLQ replay or a recovery re-drive. Each handler skips events for a finished job (`isSkipped(.., IngestionJob::isFinished)`). A stage whose success is recorded on the job (like `textExtracted`) also skips its input event, and ignores its own failure event, once that progress is set. A repeated run must produce the same result (deterministic ids, replace instead of append).
+6. **Dead-letter and recovery compatibility.**
+   - **Dead-lettering:** a handler exception that escapes (anything but the stage service's own `XFailed` path) is retried by the listener (`messaging.rabbit.retry.max-attempts`). Then `DeadLetteringMessageRecoverer` rejects the message, and the broker moves it to `messages.dlq` with its headers. Its job stalls until stall recovery re-drives it. Don't swallow exceptions to avoid dead-lettering, and don't requeue in a loop.
+   - **Progress:** a stage's success must change the job, with `updatedAt` set by the domain transition, in the same transaction as the stage's success event. Otherwise stall recovery sees no progress and re-drives the stage, or fails the job, while it is healthy.
+   - **Stage for recovery:** if the new stage gets its own progress flag, extend `IngestionStage`, `IngestionJob.currentStage()` and the re-drive `switch` in `StalledIngestionJobRecoveryService`. The re-drive publishes the stage's existing input event again. Add no new recovery events.
+   - **Locking:** job state changes load the job with `IngestionJobRepository.findByIdForUpdate` (row lock), never with `findById`, so a concurrent recovery (which claims with `FOR UPDATE SKIP LOCKED`) cannot be overwritten and terminal states stay terminal.
+   - **Duration:** a stage that can run longer than `INGESTION_STALL_THRESHOLD`, including its time waiting in the queue, gets re-driven while healthy. That repeats the expensive work, and after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives the job is failed prematurely. Document the expected duration, and raise the threshold if needed.
+7. **Branching by type** (ROADMAP: media type → extraction, document type → processing):
    - Branch inside the handler or stage on a domain value.
    - The existing PDF → extract → chunk → index path must keep working unchanged.
-7. **Verify.**
+8. **Verify.**
    - `./mvnw verify`.
    - A stage inside the ingestion chain always meets the full-regression criterion, because job completion depends on it. Start the stack and upload `docs/hexadocs_rag_test.pdf`. The job in `HEX_INGESTION_JOBS` must reach `COMPLETED`. Then run R01–R07 from `docs/RAG-EVALUATION.md`.
    - Exercise the failure path once, for example with an invalid input. The job must reach `FAILED` with a meaningful `ERROR`.

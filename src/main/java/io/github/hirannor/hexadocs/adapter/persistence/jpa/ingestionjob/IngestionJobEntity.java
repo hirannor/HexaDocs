@@ -48,6 +48,14 @@ public class IngestionJobEntity {
             nullable = false)
     private Instant createdAt;
 
+    @Column(name = "UPDATED_AT",
+            nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "RECOVERY_ATTEMPTS",
+            nullable = false)
+    private int recoveryAttempts;
+
     public IngestionJobEntity() {
     }
 
@@ -113,5 +121,21 @@ public class IngestionJobEntity {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(final Instant updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
+    public int getRecoveryAttempts() {
+        return recoveryAttempts;
+    }
+
+    public void setRecoveryAttempts(final int recoveryAttempts) {
+        this.recoveryAttempts = recoveryAttempts;
     }
 }

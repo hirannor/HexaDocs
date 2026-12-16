@@ -32,11 +32,26 @@
             </column>
 
             <column name="CREATED_AT" type="TIMESTAMP"/>
+
+            <!-- Last state change or recovery attempt; stall detection compares it with the stall threshold. -->
+            <column name="UPDATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="RECOVERY_ATTEMPTS" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
         </createTable>
 
         <createIndex tableName="HEX_INGESTION_JOBS"
                      indexName="IDX_JOB_DOC">
             <column name="DOCUMENT_ID"/>
+        </createIndex>
+
+        <createIndex tableName="HEX_INGESTION_JOBS"
+                     indexName="IDX_JOB_STATUS_UPDATED_AT">
+            <column name="STATUS"/>
+            <column name="UPDATED_AT"/>
         </createIndex>
 
         <createSequence
