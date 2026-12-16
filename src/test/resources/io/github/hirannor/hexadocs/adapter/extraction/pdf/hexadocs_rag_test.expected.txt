@@ -1,0 +1,72 @@
+=== page 1 TEXT_LAYER len=909
+AURORA-7 | TECHNICAL MANUAL
+System overview
+Revision 1.0 • December 2026 • Fictional RAG evaluation document
+Purpose and scope
+The fictional Aurora-7 is a portable environmental monitoring station manufactured by
+Northbridge Instruments. It measures air temperature, relative humidity and carbon
+dioxide concentration. It is designed for indoor laboratories and warehouses, not outdoor
+deployment.
+Hardware
+The station weighs 2.4 kg and has a 48 Wh rechargeable battery. Typical battery runtime
+is 12 hours in standard mode and 20 hours in economy mode. Standard mode records
+measurements every 30 seconds; economy mode records every 120 seconds.
+Operating limits
+The permitted operating temperature is 5 to 40 degrees Celsius. Relative humidity must
+remain between 10% and 85%, non-condensing. The station must not be exposed to rain
+or direct water spray.
+Northbridge Instruments | Synthetic test material 1
+=== page 2 TEXT_LAYER len=894
+AURORA-7 | TECHNICAL MANUAL
+Installation and maintenance
+Revision 1.0 • December 2026 • Fictional RAG evaluation document
+Initial setup
+Connect the supplied 24 V power adapter and charge the battery for three hours before
+first use. Place the station at least 50 cm away from walls and ventilation outlets. After
+switching it on, allow a 15-minute sensor stabilization period before recording
+measurements.
+Calibration
+The carbon dioxide sensor must be calibrated every 90 days. Calibration requires a
+certified 400 ppm reference gas and takes eight minutes. Temperature and humidity
+sensors must be calibrated every 180 days.
+Cleaning and service
+Clean the enclosure monthly with a dry microfiber cloth. Do not use solvents. Replace the
+air inlet filter every six months. The battery may only be replaced by an authorized service
+technician.
+Northbridge Instruments | Synthetic test material 2
+=== page 3 TEXT_LAYER len=981
+AURORA-7 | TECHNICAL MANUAL
+Troubleshooting and recovery
+Revision 1.0 • December 2026 • Fictional RAG evaluation document
+Error AUR-217
+Error AUR-217 indicates that the carbon dioxide sensor failed to stabilize. Move the
+station away from ventilation outlets, restart it, and wait 15 minutes. If the error persists,
+contact technical support.
+Error AUR-309
+Error AUR-309 indicates that local storage is full. Export the recorded measurements
+before deleting old records. Restarting the station does not clear stored measurements.
+Error AUR-412
+Error AUR-412 indicates that the battery temperature is outside the permitted charging
+range. Disconnect the power adapter and allow the station to return to room temperature
+before reconnecting it.
+Factory reset
+Hold the reset button for ten seconds to restore factory settings. A factory reset deletes all
+locally stored measurements and custom settings. Export important data first.
+Northbridge Instruments | Synthetic test material 3
+=== page 4 TEXT_LAYER len=890
+AURORA-7 | TECHNICAL MANUAL
+Data handling and warranty
+Revision 1.0 • December 2026 • Fictional RAG evaluation document
+Storage and export
+The station stores up to 50,000 measurements locally. Data can be exported in CSV
+format through the USB-C port. The station does not require an internet connection and
+does not transmit measurements to a cloud service.
+Warranty
+The standard warranty lasts 24 months from the purchase date. The battery is covered for
+12 months. Damage caused by water exposure, unauthorized repairs or operation outside
+the specified environmental limits is excluded.
+Support
+Technical support is available Monday through Friday, from 09:00 to 17:00 Central
+European Time. The support reference for this model is NB-A7-2026. Include the station
+serial number and any displayed error code when requesting assistance.
+Northbridge Instruments | Synthetic test material 4
