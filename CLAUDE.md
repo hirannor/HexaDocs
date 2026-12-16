@@ -14,7 +14,7 @@ Single Maven module, base package `io.github.hirannor.hexadocs`.
 - Build + tests: `./mvnw verify` (Windows: `mvnw.cmd verify`). CI runs the same on JDK 25.
 - Full stack: `docker compose up -d`. For a GPU, add `-f docker-compose.yaml -f docker-compose.{nvidia|amd|amd-wsl}.yaml`.
 - Infra only, app from the IDE: `docker compose up -d postgres rabbitmq ollama ollama-init`, then run `HexaDocsApplication` with the `.env` values as run-configuration env vars (Postgres host port is 5342). The host needs Tesseract and `TESSDATA_PREFIX`.
-- There are no tests yet (`src/test` is absent). See `.claude/rules/testing.md`.
+- Tests so far: `HybridPdfTextExtractorTest` (PDF extraction characterization, Tesseract mocked) and `IngestionJobTest`. Everything else is untested. See `.claude/rules/testing.md`.
 - Backlog issue: `/implement-github-issue <number>` (manual only) runs analysis → branch → approved plan → implementation → verification → commit and push. It never opens PRs, merges or closes issues. The `gh` CLI may be missing from PATH in the tool shells (`C:\Program Files\GitHub CLI\gh.exe`).
 
 ## How to use these instructions
