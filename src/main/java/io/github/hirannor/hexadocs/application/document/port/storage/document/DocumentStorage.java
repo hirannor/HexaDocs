@@ -2,6 +2,7 @@ package io.github.hirannor.hexadocs.application.document.port.storage.document;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,7 +28,7 @@ public interface DocumentStorage {
     Optional<byte[]> loadById(final DocumentId documentId);
 
     /**
-     * Deletes a document.
+     * Deletes a document. Must be safe to call when nothing, or only part of the document, was stored.
      *
      * @param documentId the identifier of the document to delete
      */
@@ -41,4 +42,12 @@ public interface DocumentStorage {
      * @return {@code true} if the document exists; otherwise, {@code false}
      */
     boolean exists(final DocumentId documentId);
+
+    /**
+     * Lists every entry in storage that belongs to a document id, with its last modification time.
+     * Entries that do not correspond to a valid document id are not returned.
+     *
+     * @return the stored entries
+     */
+    List<StoredDocument> listStored();
 }

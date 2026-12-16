@@ -2,6 +2,7 @@ package io.github.hirannor.hexadocs.adapter.file.localfilesystem;
 
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentFile;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
+import io.github.hirannor.hexadocs.application.document.port.storage.document.StoredDocument;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MimeType;
@@ -11,7 +12,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.LinkOption;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -92,6 +97,39 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
     @Override
     public boolean exists(final DocumentId documentId) {
         return Files.exists(Paths.get(rootPath).resolve(documentId.asText()));
+    }
+
+    @Override
+    public List<StoredDocument> listStored() {
+        final Path root = Paths.get(rootPath);
+        final List<StoredDocument> stored = new ArrayList<>();
+
+        if (!Files.isDirectory(root)) {
+            return stored;
+        }
+
+        try (var entries = Files.list(root)) {
+            entries.forEach(entry -> toStoredDocument(entry).ifPresent(stored::add));
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to list stored documents", e);
+        }
+
+        return stored;
+    }
+
+    private Optional<StoredDocument> toStoredDocument(final Path entry) {
+        // Only real directories directly under the root; symbolic links are never followed.
+        if (!Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.empty();
+        }
+
+        try {
+            final DocumentId id = DocumentId.from(entry.getFileName().toString());
+            final Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
+            return Optional.of(new StoredDocument(id, modified));
+        } catch (IllegalArgumentException | IOException e) {
+            return Optional.empty();
+        }
     }
 
     private boolean isPdfExtension(final Path p) {

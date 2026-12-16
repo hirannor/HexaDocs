@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -46,6 +48,8 @@ class DocumentUploadService implements DocumentUploading {
 
         documentMetadata.save(document);
 
+        compensateStoredFileOnRollback(id);
+
         documentStorage.store(id, DocumentFile.of(command.name(), command.contentType(), content));
 
         document.events().forEach(messages::publish);
@@ -54,5 +58,28 @@ class DocumentUploadService implements DocumentUploading {
         LOGGER.info("Document upload completed successfully | documentId={}", id.asText());
 
         return id;
+    }
+
+    /**
+     * Deletes the stored file when the transaction is confirmed rolled back, including failures raised at commit.
+     * Uncertain outcomes (unknown status) are left to the orphan sweep. A failed delete is logged and never
+     * replaces the original error.
+     */
+    private void compensateStoredFileOnRollback(final DocumentId id) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(final int status) {
+                if (status != STATUS_ROLLED_BACK) {
+                    return;
+                }
+
+                try {
+                    documentStorage.delete(id);
+                    LOGGER.warn("Upload rolled back, stored file removed | documentId={}", id.asText());
+                } catch (Exception e) {
+                    LOGGER.error("Upload compensation failed | documentId={}", id.asText(), e);
+                }
+            }
+        });
     }
 }
