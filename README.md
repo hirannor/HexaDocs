@@ -12,7 +12,7 @@ A **domain-driven, event-driven document intelligence system** built with **Hexa
 
 HexaDocs transforms documents into searchable knowledge bases that users can interact with through natural language conversations.
 
-The system combines document processing, semantic search, and locally hosted large language models to provide context-aware answers grounded in uploaded documents.
+The system combines document processing, semantic search, and configurable local or cloud-hosted large language models to provide context-aware answers grounded in uploaded documents.
 
 HexaDocs is designed around clean architecture principles, strong domain modeling, asynchronous event-driven workflows, and interchangeable infrastructure components.
 
@@ -33,7 +33,7 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 
 ### 🧠 Embeddings
 
-- Local embedding generation using Ollama
+- Configurable embedding generation using Ollama or OpenAI
 - Vector persistence using PostgreSQL and pgvector
 - Knowledge Base-specific document indexing
 
@@ -69,11 +69,13 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Decoupled document ingestion and embedding workflows
 - Event-driven communication between processing stages
 
-### 🔒 Local Processing
+### 🔒 Local and Cloud Processing
 
-- Locally hosted AI models
+- Locally hosted AI models through Ollama
+- Optional cloud AI integration through the OpenAI API
+- Independent selection of chat and embedding providers
 - Local document storage
-- Local embedding generation and inference
+- Fully local embedding generation and inference when using Ollama
 - No external AI API required for the default configuration
 
 ---
@@ -123,7 +125,7 @@ flowchart TB
         FILE[File Storage]
         MSG[Message Publisher]
         DB[Persistence]
-        CLASSIFICATION[Query Classifier]
+        CLASSIFICATION[Rule-Based Query Classifier]
         WS[WebSocket]
     end
 
@@ -143,6 +145,7 @@ flowchart TB
     PORTS --- WS
 
     AI --> OLLAMA[Ollama]
+    AI --> OPENAI[OpenAI API]
     AI --> VECTOR[(pgvector)]
     NLP --> ICU[ICU4J / JTokkit]
     PDF --> PDFBOX[Apache PDFBox]
@@ -160,7 +163,7 @@ flowchart TB
     class REST,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,DOM,PORTS core
     class AI,NLP,PDF,FILE,MSG,DB,CLASSIFICATION,WS outbound
-    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,VECTOR,ICU,PDFBOX,OCR,FS,PG external
+    class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,OLLAMA,OPENAI,VECTOR,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
     style Core fill:#251d38,stroke:#a78bfa,color:#ffffff
@@ -181,7 +184,8 @@ flowchart TB
 | PostgreSQL | Database |
 | pgvector | Vector storage and similarity search |
 | RabbitMQ | Asynchronous messaging |
-| Ollama | Local AI model inference |
+| Ollama | Local AI model inference and embeddings |
+| OpenAI API | Optional cloud inference and embeddings |
 | Apache PDFBox | PDF text extraction |
 | Tesseract OCR | Optical character recognition |
 | ICU4J | Language-aware text segmentation |
@@ -192,19 +196,65 @@ flowchart TB
 
 ## 🤖 AI Models
 
-HexaDocs uses separate models for different responsibilities.
+HexaDocs supports interchangeable AI providers through Spring AI. Answer generation and query rewriting share the configured chat provider, while embedding generation can use an independent provider.
 
-| Responsibility | Model |
-|---|---|
-| Answer generation | `qwen2.5:14b` |
-| Query rewriting | `mistral` |
-| Embedding generation | `nomic-embed-text` |
+| Provider | Answer generation | Query rewriting | Embeddings |
+|---|---|---|---|
+| Ollama | Supported | Supported | Supported |
+| OpenAI | Supported | Supported | Supported |
 
-The models are hosted locally using Ollama.
+### Local configuration (recommended)
 
-Required models are downloaded automatically by the Ollama initialization service during Docker Compose startup.
+For a fully local deployment, configure `.env` as follows:
 
-The answer generation and embedding models can be configured through the application configuration.
+```dotenv
+CHAT_PROVIDER=ollama
+CHAT_MODEL=qwen2.5:14b
+QUERY_REWRITER_MODEL=qwen2.5:14b
+EMBEDDING_PROVIDER=ollama
+EMBEDDING_MODEL=nomic-embed-text
+EMBEDDING_DIMENSIONS=768
+EMBEDDING_DOCUMENT_PREFIX="search_document: "
+EMBEDDING_QUERY_PREFIX="search_query: "
+```
+
+Using the same chat model for both tasks reduces model eviction and reloading on GPUs with limited VRAM. Separate models remain configurable; for example, `mistral` can be used for query rewriting when sufficient memory is available.
+
+Required local models are downloaded automatically by the Ollama initialization service during Docker Compose startup. Models used exclusively through OpenAI do not require local downloads.
+
+### OpenAI chat with local embeddings
+
+```dotenv
+CHAT_PROVIDER=openai
+CHAT_MODEL=gpt-4.1-mini
+QUERY_REWRITER_MODEL=gpt-4.1-mini
+OPENAI_API_KEY=your-api-key
+EMBEDDING_PROVIDER=ollama
+EMBEDDING_MODEL=nomic-embed-text
+EMBEDDING_DIMENSIONS=768
+EMBEDDING_DOCUMENT_PREFIX="search_document: "
+EMBEDDING_QUERY_PREFIX="search_query: "
+```
+
+This configuration preserves local document indexing while using OpenAI for answer generation and query rewriting. Existing vectors can be reused if the embedding model and preprocessing remain unchanged.
+
+### OpenAI chat and embeddings
+
+To use OpenAI for embeddings as well, replace the embedding settings above with:
+
+```dotenv
+EMBEDDING_PROVIDER=openai
+EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIMENSIONS=1536
+EMBEDDING_DOCUMENT_PREFIX=""
+EMBEDDING_QUERY_PREFIX=""
+```
+
+> **Embedding compatibility:** Changing the embedding model requires re-embedding existing documents, even if the dimensions match. Changing dimensions also requires a compatible pgvector schema migration or recreation. Updating environment variables alone does not migrate existing vectors. Preserve existing data before making schema changes.
+
+OpenAI requires internet access, an [API key](https://platform.openai.com/api-keys), and available API billing or credits. API usage is billed separately from ChatGPT subscriptions. Keep API keys in the local `.env` file and never commit them to source control.
+
+> **Privacy:** Cloud chat requests may include retrieved document excerpts, questions and conversation history. Cloud embedding requests transmit document chunks and search queries. Use Ollama for both providers when AI processing must remain local.
 
 ---
 
@@ -265,7 +315,7 @@ For containerized deployment:
 - Sufficient RAM and disk space for local AI models
 - A compatible GPU and drivers for optional hardware acceleration
 
-GPU acceleration is recommended for larger language models but is not required.
+GPU acceleration is recommended for larger local language models but is not required. OpenAI inference does not require a local GPU.
 
 Hardware requirements depend on the selected models, context length, and available system resources.
 
@@ -282,6 +332,8 @@ The base configuration starts the application and its required infrastructure:
 - RabbitMQ
 - Ollama
 - Ollama model initialization service
+
+The base stack includes Ollama even when both AI providers are configured to use OpenAI; the model initialization service skips local downloads in that case.
 
 ### Docker Compose Configurations
 
@@ -376,6 +428,12 @@ while ($true) {
     Start-Sleep -Seconds 1
 }
 ```
+
+### Model Memory and Performance
+
+GPU acceleration does not guarantee that multiple models can remain resident in VRAM. On the tested RX 9070 XT, Qwen 2.5 14B used approximately 9.7 GiB, Mistral 7B used 5.2 GiB, and Nomic used 0.31 GiB. With an 8192-token chat context, switching between the two chat models caused repeated evictions and expensive reloads.
+
+Using a single chat model for generation and rewriting is recommended on this hardware. Actual memory usage depends on quantization, context length, runtime and other GPU allocations. The `100% GPU` indicator describes model placement, not inference throughput or model-loading latency.
 
 ### 🛑 Stopping the System
 
@@ -492,7 +550,10 @@ Example questions:
 
 HexaDocs provides application-level configuration for:
 
-- AI model selection
+- Independent chat and embedding provider selection
+- Answer generation, query rewriting and embedding model selection
+- Embedding dimensions and model-specific document/query prefixes
+- OpenAI API credentials
 - LLM temperature and output token limits
 - Vector search result limits
 - Similarity thresholds
@@ -502,7 +563,7 @@ HexaDocs provides application-level configuration for:
 - OCR languages and extraction parameters
 - Messaging and persistence adapters
 
-Infrastructure configuration is managed through Docker Compose and application configuration properties.
+Infrastructure configuration is managed through Docker Compose, environment variables in `.env`, and application configuration properties. Copy `.env.example` to `.env` if available, configure credentials and model settings, and restart the application after changes. When running directly from an IDE, supply the environment variables to the run configuration.
 
 ---
 
@@ -513,7 +574,9 @@ Infrastructure configuration is managed through Docker Compose and application c
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.
 - Retrieval quality depends on document extraction, chunking, and embedding quality.
-- Large models may require significant RAM or GPU memory.
+- Large local models may require significant RAM or GPU memory; multiple models may trigger eviction and reloading.
+- Cloud AI providers require network access and may incur usage costs.
+- Switching embedding models requires reindexing and may require a vector schema migration.
 - AMD GPU acceleration under WSL2 depends on hardware and runtime compatibility.
 
 ---

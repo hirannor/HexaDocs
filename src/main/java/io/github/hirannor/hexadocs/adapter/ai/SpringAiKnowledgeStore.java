@@ -23,16 +23,15 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
 
     private static final String KNOWLEDGE_BASE_ID_METADATA_KEY = "knowledgeBaseId";
 
-    private static final String DOCUMENT_PREFIX = "search_document: ";
-    private static final String QUERY_PREFIX = "search_query: ";
-
     private final VectorStore store;
 
     private final SpringAiConfigurationProperties.RetrievalProperties retrievalProperties;
+    private final SpringAiConfigurationProperties.EmbeddingProperties embeddingProperties;
 
     SpringAiKnowledgeStore(final VectorStore store, final SpringAiConfigurationProperties properties) {
         this.store = store;
         this.retrievalProperties = properties.chat().retrieval();
+        this.embeddingProperties = properties.embedding();
     }
 
     @Override
@@ -54,7 +53,7 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
 
     @Override
     public List<VectorSearchResult> search(final VectorQuery query) {
-        final String prefixedQueryText = QUERY_PREFIX + query.text();
+        final String prefixedQueryText = embeddingProperties.queryPrefix() + query.text();
 
         final SearchRequest request = SearchRequest.builder().query(prefixedQueryText).topK(retrievalProperties.topK())
                 .similarityThreshold(retrievalProperties.similarityThreshold())
@@ -85,7 +84,7 @@ class SpringAiKnowledgeStore implements KnowledgeStore {
 
         metadata.put(KNOWLEDGE_BASE_ID_METADATA_KEY, vectorDocument.knowledgeBaseId().asText());
 
-        final String prefixedContent = DOCUMENT_PREFIX + vectorDocument.content();
+        final String prefixedContent = embeddingProperties.documentPrefix() + vectorDocument.content();
 
         return new Document(vectorDocument.id(), prefixedContent, metadata);
     }

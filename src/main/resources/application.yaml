@@ -32,15 +32,31 @@ spring:
       hibernate.hbm2ddl.auto: validate
 
   ai:
+    model:
+      chat: ${CHAT_PROVIDER:ollama}
+      embedding: ${EMBEDDING_PROVIDER:ollama}
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      embedding:
+        model: ${EMBEDDING_MODEL:nomic-embed-text}
+
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      embedding:
+        model: ${EMBEDDING_MODEL:text-embedding-3-small}
 
     vectorstore:
       pgvector:
         initialize-schema: true
         schema-name: public
         table-name: vector_store
-        dimensions: 768
+        dimensions: ${EMBEDDING_DIMENSIONS:768}
         index-type: HNSW
         distance-type: COSINE_DISTANCE
 
@@ -75,6 +91,8 @@ adapter:
 
     embedding:
       model: ${EMBEDDING_MODEL:nomic-embed-text}
+      document-prefix: "${EMBEDDING_DOCUMENT_PREFIX:search_document: }"
+      query-prefix: "${EMBEDDING_QUERY_PREFIX:search_query: }"
 
     query-rewriter:
       model: ${QUERY_REWRITER_MODEL:mistral}
