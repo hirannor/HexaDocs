@@ -19,6 +19,7 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -92,6 +94,18 @@ class DocumentVectorIndexingServiceTest {
         verify(knowledgeStore, never()).removeObsolete(any(), any());
         verify(messages).publish(any(DocumentVectorIndexingFailed.class));
         verify(messages, never()).publish(any(DocumentVectorIndexed.class));
+    }
+
+    @Test
+    void failureWithoutMessagePublishesTheExceptionClassName() {
+        doThrow(new NullPointerException()).when(knowledgeStore).store(anyList());
+
+        service.index(IndexDocument.issue(jobId, knowledgeBaseId, documentId));
+
+        final ArgumentCaptor<DocumentVectorIndexingFailed> failed =
+                ArgumentCaptor.forClass(DocumentVectorIndexingFailed.class);
+        verify(messages).publish(failed.capture());
+        assertEquals("java.lang.NullPointerException", failed.getValue().error());
     }
 
     private VectorDocument vector(final Chunk chunk) {

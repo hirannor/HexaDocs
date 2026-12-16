@@ -13,6 +13,7 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -20,6 +21,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.doThrow;
@@ -115,6 +117,30 @@ class DocumentTextExtractionServiceTest {
 
         verifyNoInteractions(transactionManager, documentTextStorage, progress);
         verify(messages).publish(isA(DocumentTextExtractionFailed.class));
+    }
+
+    @Test
+    void failureWithoutMessagePublishesTheExceptionClassName() throws Exception {
+        when(extractor.extract(any())).thenThrow(new NullPointerException());
+
+        service.extract(command());
+
+        final ArgumentCaptor<DocumentTextExtractionFailed> failed =
+                ArgumentCaptor.forClass(DocumentTextExtractionFailed.class);
+        verify(messages).publish(failed.capture());
+        assertEquals("java.lang.NullPointerException", failed.getValue().error());
+    }
+
+    @Test
+    void failureWithMessagePublishesThatMessage() throws Exception {
+        when(extractor.extract(any())).thenThrow(new IllegalStateException("OCR failed"));
+
+        service.extract(command());
+
+        final ArgumentCaptor<DocumentTextExtractionFailed> failed =
+                ArgumentCaptor.forClass(DocumentTextExtractionFailed.class);
+        verify(messages).publish(failed.capture());
+        assertEquals("OCR failed", failed.getValue().error());
     }
 
     private ExtractDocumentText command() {
