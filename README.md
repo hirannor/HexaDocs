@@ -616,6 +616,27 @@ Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` exte
 
 ---
 
+## 🔮 Future Development
+
+HexaDocs aims to evolve beyond traditional Retrieval-Augmented
+Generation (RAG) into a comprehensive document intelligence
+platform capable of understanding, extracting, analyzing, and
+acting on information contained within documents.
+
+Future development focuses on:
+
+- Multi-format document ingestion, including images.
+- Automatic document classification and specialized processing.
+- Structured information extraction from receipts and invoices.
+- Financial analytics and reporting.
+- AI tool calling and Model Context Protocol (MCP) integration.
+- Automated document-based workflows and notifications.
+
+For more information about planned capabilities and the project's
+long-term direction, see the [Development Roadmap](docs/ROADMAP.md).
+
+---
+
 ## 📜 License
 
 HexaDocs is licensed under the MIT License with the Commons Clause restriction.
