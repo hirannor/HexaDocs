@@ -28,6 +28,7 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Content-based media type detection: the type is detected from the file signature (Apache Tika), not from the client `Content-Type` or the file name
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
+- Text extractor selected by the document's recorded media type (currently one extractor, for `application/pdf`), with OCR provided by one shared component
 - NLP-based semantic chunking
 - Token-aware chunk sizing and overlap
 - Asynchronous document processing
@@ -138,6 +139,7 @@ flowchart TB
     subgraph Shared["Shared Infrastructure"]
         PUBLISHER_API[MessagePublisher]
         OUTBOX_API[OutboxRepository]
+        OCR_API[OcrEngine]
     end
 
     subgraph Outbound["Outbound Adapters"]
@@ -145,6 +147,7 @@ flowchart TB
         RETRIEVAL[Vector / Hybrid Retrieval]
         NLP[NLP Chunking]
         PDF[PDF Extraction]
+        TESS[Tesseract OCR Engine]
         FILE[File Storage]
         MSG[RabbitMQ Message Publisher]
         RELAY[Outbox Relay and Cleanup]
@@ -183,7 +186,9 @@ flowchart TB
     BM25 --> PG
     NLP --> ICU[ICU4J / JTokkit]
     PDF --> PDFBOX[Apache PDFBox]
-    PDF --> OCR[Tesseract OCR]
+    PDF -->|page OCR fallback| OCR_API
+    OCR_API --- TESS
+    TESS --> OCR[Tesseract OCR]
     FILE --> FS[(File System)]
     MSG -.->|KB and chat events, direct| RABBIT_OUT[RabbitMQ]
     RELAY -->|publisher confirms| RABBIT_OUT
@@ -198,8 +203,8 @@ flowchart TB
 
     class REST,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,DOM,PORTS,RECOVERY core
-    class PUBLISHER_API,OUTBOX_API shared
-    class AI,RETRIEVAL,NLP,PDF,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
+    class PUBLISHER_API,OUTBOX_API,OCR_API shared
+    class AI,RETRIEVAL,NLP,PDF,TESS,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
     class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,DLQ,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
@@ -759,6 +764,8 @@ A job can stall when its next event is dead-lettered or lost. Every job state ch
 ## 🧪 OCR — Tesseract Setup
 
 HexaDocs uses Tesseract OCR as a fallback mechanism for PDF pages when embedded text layers are missing or corrupted.
+
+OCR is one shared component: the `OcrEngine` interface (`infrastructure/ocr`) is implemented by the Tesseract adapter (`adapter.ocr: tesseract`), which owns the Tesseract configuration and serializes calls to its single instance. Text extractors use the interface rather than configuring Tesseract themselves. The extraction stage selects the extractor by the document's recorded media type. A media type with no registered extractor fails the stage, and the job ends `FAILED` with `No text extractor registered for media type: …`. The registered extractors and their media types are logged at startup (`Text extractor registered | …`).
 
 ### Native Installation
 

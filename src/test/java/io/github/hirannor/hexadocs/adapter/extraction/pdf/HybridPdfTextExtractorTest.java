@@ -2,7 +2,7 @@ package io.github.hirannor.hexadocs.adapter.extraction.pdf;
 
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractedPage;
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractionMethod;
-import net.sourceforge.tess4j.ITesseract;
+import io.github.hirannor.hexadocs.infrastructure.ocr.OcrEngine;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Characterization tests: they pin the current behaviour of {@link HybridPdfTextExtractor}.
- * Tesseract is mocked, so no local OCR installation is needed.
+ * The shared OCR engine is mocked, so no local OCR installation is needed.
  */
 class HybridPdfTextExtractorTest {
 
@@ -45,13 +45,13 @@ class HybridPdfTextExtractorTest {
             "The quick brown fox jumps over the lazy dog while the extractor reads this native text layer.";
     private static final String SHORT_NATIVE_TEXT = "Short native text 123";
 
-    private ITesseract tesseract;
+    private OcrEngine ocr;
     private HybridPdfTextExtractor extractor;
 
     @BeforeEach
     void setUp() {
-        tesseract = mock(ITesseract.class);
-        extractor = new HybridPdfTextExtractor(tesseract);
+        ocr = mock(OcrEngine.class);
+        extractor = new HybridPdfTextExtractor(ocr);
     }
 
     @Test
@@ -62,7 +62,7 @@ class HybridPdfTextExtractorTest {
         assertThat(pages).extracting(ExtractedPage::pageNumber).containsExactly(1, 2, 3, 4);
         assertThat(pages).extracting(ExtractedPage::extractionMethod)
                 .containsOnly(ExtractionMethod.TEXT_LAYER);
-        verifyNoInteractions(tesseract);
+        verifyNoInteractions(ocr);
     }
 
     @Test
@@ -74,7 +74,7 @@ class HybridPdfTextExtractorTest {
 
     @Test
     void usesOcrWhenPageHasNoTextLayer() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("Scanned receipt total 42");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("Scanned receipt total 42");
 
         final List<ExtractedPage> pages = extractor.extract(blankPdf());
 
@@ -93,12 +93,12 @@ class HybridPdfTextExtractorTest {
             assertThat(page.text()).isEqualTo(LONG_NATIVE_TEXT);
             assertThat(page.extractionMethod()).isEqualTo(ExtractionMethod.TEXT_LAYER);
         });
-        verify(tesseract, never()).doOCR(any(BufferedImage.class));
+        verify(ocr, never()).recognize(any(BufferedImage.class));
     }
 
     @Test
     void keepsShortNativeTextWhenOcrFindsLess() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("tiny 1");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("tiny 1");
 
         final List<ExtractedPage> pages = extractor.extract(pdf(SHORT_NATIVE_TEXT));
 
@@ -106,12 +106,12 @@ class HybridPdfTextExtractorTest {
             assertThat(page.text()).isEqualTo(SHORT_NATIVE_TEXT);
             assertThat(page.extractionMethod()).isEqualTo(ExtractionMethod.TEXT_LAYER);
         });
-        verify(tesseract, times(1)).doOCR(any(BufferedImage.class));
+        verify(ocr, times(1)).recognize(any(BufferedImage.class));
     }
 
     @Test
     void keepsShortNativeTextWhenOcrIsBlank() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("  \n ");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("  \n ");
 
         final List<ExtractedPage> pages = extractor.extract(pdf(SHORT_NATIVE_TEXT));
 
@@ -124,7 +124,7 @@ class HybridPdfTextExtractorTest {
     @Test
     void prefersOcrWhenItFindsMoreThanShortNativeText() throws Exception {
         final String ocrText = "A much longer OCR result with plenty of recognised words and digits 1234567890";
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn(ocrText);
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn(ocrText);
 
         final List<ExtractedPage> pages = extractor.extract(pdf(SHORT_NATIVE_TEXT));
 
@@ -136,7 +136,7 @@ class HybridPdfTextExtractorTest {
 
     @Test
     void returnsEmptyOcrPageWhenNeitherSourceYieldsText() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("");
 
         final List<ExtractedPage> pages = extractor.extract(blankPdf());
 
@@ -148,19 +148,19 @@ class HybridPdfTextExtractorTest {
 
     @Test
     void decidesPerPageInMixedDocuments() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("Scanned page content 99");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("Scanned page content 99");
 
         final List<ExtractedPage> pages = extractor.extract(pdf(LONG_NATIVE_TEXT, null));
 
         assertThat(pages).extracting(ExtractedPage::pageNumber).containsExactly(1, 2);
         assertThat(pages).extracting(ExtractedPage::extractionMethod)
                 .containsExactly(ExtractionMethod.TEXT_LAYER, ExtractionMethod.OCR);
-        verify(tesseract, times(1)).doOCR(any(BufferedImage.class));
+        verify(ocr, times(1)).recognize(any(BufferedImage.class));
     }
 
     @Test
     void cleansOcrTextWhitespaceAndNullCharacters() throws Exception {
-        when(tesseract.doOCR(any(BufferedImage.class))).thenReturn("  one \t two\r\n\r\n\r\n\r\nthree\u0000  ");
+        when(ocr.recognize(any(BufferedImage.class))).thenReturn("  one \t two\r\n\r\n\r\n\r\nthree\u0000  ");
 
         final List<ExtractedPage> pages = extractor.extract(blankPdf());
 
@@ -187,7 +187,7 @@ class HybridPdfTextExtractorTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("PDF extraction failed")
                 .hasRootCauseMessage("Encrypted PDFs are not supported");
-        verifyNoInteractions(tesseract);
+        verifyNoInteractions(ocr);
     }
 
     @Test

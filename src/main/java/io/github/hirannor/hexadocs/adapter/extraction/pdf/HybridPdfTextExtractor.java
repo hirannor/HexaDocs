@@ -3,7 +3,8 @@ package io.github.hirannor.hexadocs.adapter.extraction.pdf;
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractedPage;
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractionMethod;
 import io.github.hirannor.hexadocs.application.document.port.extraction.TextExtractor;
-import net.sourceforge.tess4j.ITesseract;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
+import io.github.hirannor.hexadocs.infrastructure.ocr.OcrEngine;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.ImageType;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class HybridPdfTextExtractor implements TextExtractor {
@@ -26,10 +28,15 @@ public class HybridPdfTextExtractor implements TextExtractor {
     private static final int MIN_ALPHANUMERIC_CHARACTERS = 50;
     private static final double MAX_REPLACEMENT_RATIO = 0.02;
 
-    private final ITesseract tesseract;
+    private final OcrEngine ocr;
 
-    public HybridPdfTextExtractor(final ITesseract tesseract) {
-        this.tesseract = tesseract;
+    public HybridPdfTextExtractor(final OcrEngine ocr) {
+        this.ocr = ocr;
+    }
+
+    @Override
+    public Set<DocumentMediaType> mediaTypes() {
+        return Set.of(DocumentMediaType.PDF);
     }
 
     @Override
@@ -109,9 +116,7 @@ public class HybridPdfTextExtractor implements TextExtractor {
         final BufferedImage image = renderer.renderImageWithDPI(pageIndex, OCR_DPI, ImageType.RGB);
 
         try {
-            synchronized (tesseract) {
-                return tesseract.doOCR(image);
-            }
+            return ocr.recognize(image);
         } finally {
             image.flush();
         }

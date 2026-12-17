@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.extraction.pdf;
+package io.github.hirannor.hexadocs.adapter.ocr.tesseract;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

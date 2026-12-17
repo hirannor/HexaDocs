@@ -8,6 +8,7 @@ import io.github.hirannor.hexadocs.adapter.detection.tika.TikaMediaTypeDetection
 import io.github.hirannor.hexadocs.adapter.extraction.pdf.HybridPdfTextExtractionConfiguration;
 import io.github.hirannor.hexadocs.adapter.file.localfilesystem.LocalFileSystemDocumentStorageConfiguration;
 import io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit.RabbitMqMessagingConfiguration;
+import io.github.hirannor.hexadocs.adapter.ocr.tesseract.TesseractOcrConfiguration;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.JpaPersistenceConfiguration;
 import io.github.hirannor.hexadocs.adapter.web.gui.GuiConfiguration;
 import io.github.hirannor.hexadocs.adapter.web.rest.RestConfiguration;
@@ -28,6 +29,7 @@ import org.springframework.context.annotation.Import;
         RabbitMqMessagingConfiguration.class,
         TikaMediaTypeDetectionConfiguration.class,
         HybridPdfTextExtractionConfiguration.class,
+        TesseractOcrConfiguration.class,
         NlpTextChunkerConfiguration.class,
         LocalFileSystemDocumentStorageConfiguration.class,
         WebSocketConfiguration.class,

@@ -20,7 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 
 /**
- * Extracts the text of a document. Loading the file, PDF parsing and OCR run without a database transaction. Only
+ * Extracts the text of a document with the {@link TextExtractor} registered for its media type; a media type without
+ * one fails the stage. Loading the file, parsing and OCR run without a database transaction. Only
  * the result is written, in one short transaction: the page texts, the job's text-extraction progress and the
  * {@link DocumentTextExtracted} event commit or roll back together. A failure event is published only after that
  * transaction has rolled back, in a transaction of its own.
@@ -31,20 +32,20 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
 
     private final DocumentMetadataRepository documents;
     private final DocumentStorage storage;
-    private final TextExtractor extractor;
+    private final TextExtractorSelection extractors;
     private final DocumentTextStorage documentTextStorage;
     private final MessagePublisher messages;
     private final IngestionJobProgressRecording ingestionJobProgress;
     private final TransactionOperations transactions;
 
     DocumentTextExtractionService(final DocumentMetadataRepository documents, final DocumentStorage storage,
-                                  final TextExtractor extractor,
+                                  final TextExtractorSelection extractors,
                                   final MessagePublisher messages, final DocumentTextStorage documentTextStorage,
                                   final IngestionJobProgressRecording ingestionJobProgress,
                                   final PlatformTransactionManager transactionManager) {
         this.documents = documents;
         this.storage = storage;
-        this.extractor = extractor;
+        this.extractors = extractors;
         this.messages = messages;
         this.documentTextStorage = documentTextStorage;
         this.ingestionJobProgress = ingestionJobProgress;
@@ -61,13 +62,16 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
             final Document document = documents.findById(command.documentId())
                     .orElseThrow(() -> new IllegalStateException("Document not found: " + command.documentId()));
 
+            final TextExtractor extractor = extractors.forMediaType(document.mediaType());
+
             final byte[] file = storage.loadById(command.documentId(), document.mediaType())
                     .orElseThrow(() -> new IllegalStateException("Document not found: " + command.documentId()));
 
             LOGGER.info("Document loaded from storage | " + "documentId={} | sizeBytes={}", command.documentId(),
                     file.length);
 
-            LOGGER.info("Extracting text from document | documentId={}", command.documentId());
+            LOGGER.info("Extracting text from document | documentId={} | mediaType={} | extractor={}",
+                    command.documentId(), document.mediaType().value(), extractor.getClass().getSimpleName());
 
             final List<ExtractedPage> pages = extractor.extract(file);
 

@@ -14,7 +14,7 @@ Single Maven module, base package `io.github.hirannor.hexadocs`.
 - Build + tests: `./mvnw verify` (Windows: `mvnw.cmd verify`). CI runs the same on JDK 25.
 - Full stack: `docker compose up -d`. For a GPU, add `-f docker-compose.yaml -f docker-compose.{nvidia|amd|amd-wsl}.yaml`.
 - Infra only, app from the IDE: `docker compose up -d postgres rabbitmq ollama ollama-init`, then run `HexaDocsApplication` with the `.env` values as run-configuration env vars (Postgres host port is 5342). The host needs Tesseract and `TESSDATA_PREFIX`.
-- Tests so far: `HybridPdfTextExtractorTest` (PDF extraction characterization, Tesseract mocked) and `IngestionJobTest`. Everything else is untested. See `.claude/rules/testing.md`.
+- Tests so far: `HybridPdfTextExtractorTest` (PDF extraction characterization, OCR engine mocked) and `IngestionJobTest`. Everything else is untested. See `.claude/rules/testing.md`.
 - Backlog issue: `/implement-github-issue <number>` (manual only) runs analysis → branch → approved plan → implementation → verification → commit and push → pull request. It never merges the PR or closes the issue; the user reviews and merges manually. The `gh` CLI may be missing from PATH in the tool shells (`C:\Program Files\GitHub CLI\gh.exe`).
 
 ## How to use these instructions
@@ -32,14 +32,16 @@ Dependency direction: `adapter → application → domain`. All layers may use `
 - `application/<ctx>/service/`: package-private `@Service` implementations and application events
 - `application/ingestionpipeline/`, `application/chat/event/`: `@EventListener` orchestration
 - `adapter/<kind>/<impl>/`: inbound adapters (REST, WebSocket, GUI, Rabbit listener) and outbound adapters (ai, persistence, messaging, extraction, chunking, classification, file)
-- `infrastructure/`: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`, and `messaging/outbox/` (`OutboxRepository`, `OutboxMessage`)
+- `infrastructure/`: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`, `messaging/outbox/` (`OutboxRepository`, `OutboxMessage`) and `ocr/OcrEngine`
 - Repository interfaces for **shared technical concerns** (such as the outbox) belong in `infrastructure`, not in `domain` (business aggregates) or `application` (use-case ports). They have no aggregate, events or use case.
-- Adapters depend on interfaces, never on another adapter's classes. The RabbitMQ adapter uses `OutboxRepository`, and the JPA adapter implements it in `adapter/persistence/jpa/outbox/`.
+- Adapters depend on interfaces, never on another adapter's classes. The RabbitMQ adapter uses `OutboxRepository`, and the JPA adapter implements it in `adapter/persistence/jpa/outbox/`. Likewise, text extractors use `OcrEngine`, which the Tesseract adapter (`adapter/ocr/tesseract/`) implements.
 
 ## Wiring (non-obvious)
 - The root component scan **excludes `adapter..*`**. A new adapter needs three things: an `XConfiguration` (`@Configuration @ComponentScan @ConditionalOnProperty("adapter.<kind>" = "<impl>")`), an entry in `@Import` on `HexaDocsApplication`, and a selector under `adapter:` in `application.yaml`.
 - DataSource, JPA and Liquibase autoconfiguration are excluded. `JpaPersistenceConfiguration` builds them.
 - The RabbitMQ messaging adapter needs an `OutboxRepository` bean, which the JPA persistence adapter (`adapter.persistence=spring-data-jpa`) provides.
+- The PDF extraction adapter needs an `OcrEngine` bean, which the Tesseract OCR adapter (`adapter.ocr=tesseract`) provides.
+- Every `TextExtractor` bean declares its media types. `TextExtractorSelection` (application) picks one by the document's recorded media type. Startup fails if there is none or two claim the same type. An unregistered type fails the extraction stage.
 
 ## Event flow
 Services publish through `MessagePublisher`. Messages go to RabbitMQ (one exchange and queue, routing key `messages`), then `RabbitMqMessageListener` hands them to Spring's `ApplicationEventPublisher`, which calls the `@EventListener`s.
@@ -77,15 +79,15 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
 
 ## Implemented vs planned
-**Implemented:** PDF upload (PDF only) with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+**Implemented:** PDF upload (PDF only) with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, text extractor selection by media type with a shared OCR component (`OcrEngine`; only a PDF extractor is registered), ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
 
-**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Only Phase 1's content-based media type detection is implemented. Phases: 1 multi-format ingestion (MIME detection done; JPEG/PNG, shared OCR open) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
+**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Only Phase 1's content-based media type detection, media-type-based extractor selection and shared OCR are implemented. Phases: 1 multi-format ingestion (MIME detection, extractor selection and shared OCR done; JPEG/PNG, image preprocessing open) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
 Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
 - Every upload remains a `Document`. Media type selects the extraction strategy, and document type selects the processing strategy.
 - New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
 - Structured data goes into relational tables (Liquibase). Financial calculations are done in SQL, never by an LLM or vector retrieval.
 - Tools and MCP endpoints delegate to application use cases.
-- Current PDF-only assumptions to revisit: the supported-type setting (`DOCUMENT_SUPPORTED_MEDIA_TYPES`) and the extension map in `LocalFileSystemDocumentStorage`, `static/js/validation.js`, and the single `TextExtractor` bean.
+- Current PDF-only assumptions to revisit: the supported-type setting (`DOCUMENT_SUPPORTED_MEDIA_TYPES`), the extension map in `LocalFileSystemDocumentStorage` and `static/js/validation.js`. A new media type also needs a `TextExtractor` that declares it, using `OcrEngine` for OCR.
 
 ## Verification
 - `./mvnw verify` must pass.
