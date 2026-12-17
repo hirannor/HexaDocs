@@ -21,7 +21,7 @@ When exploring the codebase, read `CLAUDE.md`, the `.claude/rules/` file for the
 
 - **Until the change is approved** (in `/implement-github-issue`, the plan in step 3; outside it, the user's go-ahead for the fix): read-only investigation, existing tests, non-destructive reproduction commands and isolated scripts in the session scratchpad only. Do not modify repository source files or tests, not even temporarily, and keep the working copy on its branch.
 - **Temporary instrumentation or a new failing test** in the repository needs the user's explicit permission first, unless an approved plan already covers it.
-- **The user's existing environment:** event replay, outbox manipulation and dead-letter queue replay need explicit approval. Prefer an isolated environment (a unit test with mocked ports, or a disposable stack). Read-only SQL and read-only requests are fine.
+- **The user's existing environment:** event replay, outbox manipulation and dead-letter queue replay need explicit approval. Prefer an isolated environment (a unit test with mocked ports, or a disposable stack). Read-only SQL and read-only requests are fine. Runs against real services follow `CLAUDE.md` → Verification → Local runtime verification.
 - **Timebox:** don't retry variations of the same approach. If a way of building the loop fails, try a different kind from the list below. When diagnosis is blocked or inconclusive, stop and report the evidence gathered, what was tried and the blocker.
 
 ## Redact

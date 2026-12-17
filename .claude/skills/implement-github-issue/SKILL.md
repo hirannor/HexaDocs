@@ -16,6 +16,7 @@ The steps are the default workflow. Deviate only deliberately and say why. The p
 - Never commit or push directly on the default branch.
 - Never commit secrets, `.env`, `storage/`, `logs/` or unrelated files. Never read them either.
 - Never describe or rely on roadmap capabilities as if they exist.
+- Never recreate, restart, reconfigure or replace the user's containers, Compose selection (including a hardware overlay) or hardware settings without explicit approval, and never swap a GPU deployment for a CPU-only one. Runtime checks follow `CLAUDE.md` → Verification → Local runtime verification.
 - Never merge the pull request, enable auto-merge, close the issue or delete branches. Leave the PR open for the user's manual review and merge.
 
 ## Needs a separate explicit request
@@ -54,12 +55,12 @@ Present a concise plan: scope, affected components and port boundaries, tests (t
 
 ## 5. Verification
 - Run targeted tests, then `mvnw.cmd verify`.
-- Apply the `CLAUDE.md` Verification section. The issue may add requirements (label `rag-regression`).
+- Apply the `CLAUDE.md` Verification section, including its Local runtime verification rules for any check that runs the app or model calls. The issue may add requirements (label `rag-regression`).
 - Review the full diff, including untracked files, for scope creep and secrets. Temporary diagnostic instrumentation and repro files are gone (`git grep -n "DEBUG-"` finds none).
 - Check every acceptance criterion and record the evidence.
 - Run the documentation check from `CLAUDE.md` → Verification and record its result: the documents updated, or "No documentation changes needed" with the reason.
 - Defects found but not fixed: list them as follow-up issue proposals for the PR and the completion report. Don't fix them in the issue's scope.
-- Report failed checks and checks that could not be run (for example no Docker or Ollama). Do not commit or push after a failed or skipped required check unless the user explicitly approves.
+- Report failed checks and checks that could not be run (for example no Docker or Ollama, or AI-dependent verification paused by the GPU or memory check). Do not commit or push after a failed or skipped required check unless the user explicitly approves.
 
 ## 6. Commit and push
 1. Stage explicit paths, never `git add -A`. Include the documentation updates in the same commit as the implementation.

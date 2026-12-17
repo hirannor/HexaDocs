@@ -53,6 +53,14 @@ The stack includes Ollama even when both providers are OpenAI.
 
 The GPU files only change the `ollama` service and extend the base configuration; never start them on their own.
 
+A plain `docker compose up -d` uses only `docker-compose.yaml`, so on a machine that normally runs a GPU overlay it recreates `ollama` on the CPU image. To make the selection permanent for one machine, set Compose's own `COMPOSE_FILE` variable in the git-ignored `.env` next to `docker-compose.yaml`. It is a Compose setting rather than an application setting, so it belongs in neither `.env.example` nor `docs/CONFIGURATION.md`. For example, on Windows with WSL2:
+
+```text
+COMPOSE_FILE=docker-compose.yaml;docker-compose.amd-wsl.yaml
+```
+
+The separator is `;` on Windows and `:` elsewhere (`COMPOSE_PATH_SEPARATOR` overrides it). Plain `docker compose` commands then use both files, and an explicit `-f` replaces the variable. Check the selection with `docker compose config --images` (it should list `ollama/ollama:rocm` for the AMD overlays), and preview a change with `docker compose up -d --dry-run`. Don't print the full `docker compose config`, it contains secrets.
+
 ## Starting the stack
 
 ### CPU
