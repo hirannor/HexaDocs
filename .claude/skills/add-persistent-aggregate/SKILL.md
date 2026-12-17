@@ -36,8 +36,14 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Add `context="hybrid"` only for ParadeDB-specific DDL.
    - Once HexaDocs is released, applied changesets become immutable and every change gets a new incremental changeset.
 7. **Roadmap data** (Phase 3–4): store structured fields (amounts, quantities, dates) in typed columns, for example `NUMERIC` for money. Analytics must be SQL over these tables, not LLM calculations.
-8. **Verify.**
+8. **Document** (same change, see `CLAUDE.md` → Documentation):
+   - A new aggregate goes into the packages table in `docs/ARCHITECTURE.md`.
+   - User-visible tables and their read-only SQL examples go into the owning topic document (receipts: `docs/INGESTION.md`).
+   - The approved reconciliation SQL goes into `docs/DEVELOPMENT.md` (step 6).
+   - A purely internal table with no documented behaviour needs no documentation change; say so in the summary.
+9. **Verify.**
    - `./mvnw verify`.
    - Start the app against Postgres. `hibernate.hbm2ddl.auto: validate` fails at startup if the entity and changeset differ.
    - After editing an existing changeset: start once against the reconciled local database and once against a fresh, empty database, so the whole changelog still applies from scratch.
    - Check the table with read-only SQL.
+   - Run the documentation check from `CLAUDE.md` → Verification.

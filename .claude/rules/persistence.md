@@ -33,4 +33,5 @@ paths:
   - Sequences use `incrementBy="5"`. BM25/ParadeDB DDL gets `context="hybrid"`.
   - `hibernate.hbm2ddl.auto` is `validate`, so entity and changeset must match exactly. Run the app against a DB to confirm.
 - `vector_store` belongs to Liquibase (`006`, `007`), not Spring AI (`initialize-schema: false`). Its dimension comes from the `embeddingDimensions` changelog parameter.
-- Planned (ROADMAP Phase 3–4): structured receipt data goes into new relational tables following these conventions. Analytics are SQL queries, not LLM output.
+- Structured data follows these conventions (receipts: `011-create-receipts.xml`). Further structured data (ROADMAP Phase 3–4) gets new tables the same way. Analytics are SQL queries, not LLM output.
+- Documentation (see `CLAUDE.md` → Documentation): user-visible tables and their read-only SQL examples are described in `docs/INGESTION.md`; the `vector_store` and BM25 schema in `docs/RETRIEVAL-AND-CHAT.md` and `docs/CONFIGURATION.md`. A changed table, column or context updates them.

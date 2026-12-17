@@ -143,7 +143,7 @@ Once HexaDocs is released, applied changesets become immutable and schema change
 
 ## Where to document a change
 
-Each fact has one owning document; the others link to it. The same map, with the update triggers, is in [`CLAUDE.md`](../CLAUDE.md) → Documentation.
+Documentation is updated in the same commit or pull request as the implementation, for features, bug fixes, refactorings and configuration changes alike. Update only what the change made stale; when nothing is affected, say "No documentation changes needed" in the pull request. Each fact has one owning document; the others link to it. The same map, with the update triggers, is in [`CLAUDE.md`](../CLAUDE.md) → Documentation.
 
 | Change | Document to update |
 |---|---|
@@ -154,5 +154,7 @@ Each fact has one owning document; the others link to it. The same map, with the
 | Retrieval, rewriting or answer behaviour | [Retrieval and Chat](RETRIEVAL-AND-CHAT.md) |
 | Compose service, volume or Dockerfile change | [Deployment](DEPLOYMENT.md) |
 | Schema reconciliation SQL, moved event package, build or local setup | This document |
+| Bug fix that changes documented behaviour or resolves a documented limitation or defect | The owning section and its "Limitations", the README limitations summary; remove the fixed issue's reference |
+| Rename, move or removal of a documented class, setting, event, table or endpoint | Every document that names it, including diagrams |
 | Regression prompts or expected answers | [RAG Evaluation](RAG-EVALUATION.md) |
 | OCR preprocessing measurement | [OCR Preprocessing](OCR-PREPROCESSING.md) |

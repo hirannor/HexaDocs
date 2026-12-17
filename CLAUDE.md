@@ -94,10 +94,17 @@ Don't describe or rely on roadmap capabilities as if they exist. When implementi
 - New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
 - Structured data goes into relational tables (Liquibase). Financial calculations are done in SQL, never by an LLM or vector retrieval.
 - Tools and MCP endpoints delegate to application use cases.
-- Current PDF-only assumptions to revisit: the supported-type setting (`DOCUMENT_SUPPORTED_MEDIA_TYPES`), the extension map in `LocalFileSystemDocumentStorage` and `static/js/validation.js`. A new media type also needs a `TextExtractor` that declares it, using `OcrEngine` for OCR.
+- A new media type needs: the supported-type setting (`DOCUMENT_SUPPORTED_MEDIA_TYPES`), the extension map in `LocalFileSystemDocumentStorage`, the upload checks in `static/js/validation.js` and the `accept` list in `templates/workspace.html` (both list PDF, JPEG and PNG), and a `TextExtractor` that declares it, using `OcrEngine` for OCR.
 
 ## Documentation
-Documentation describes the implemented behaviour, checked against the code, `application.yaml`, `.env.example`, the Compose files and the Dockerfile. Planned work appears only in `docs/ROADMAP.md` (and the README status table). Each fact has one owning document; others link to it. Authoring conventions: `.claude/rules/docs.md`.
+Documentation maintenance is part of every implementation task (feature, bug fix, refactoring, configuration or architectural change), with no separate request needed. Documentation describes the implemented behaviour, checked against the code, `application.yaml`, `.env.example`, the Compose files and the Dockerfile. Planned work appears only in `docs/ROADMAP.md` (and the README status table). Each fact has one owning document; others link to it. Authoring conventions: `.claude/rules/docs.md`.
+
+For every change:
+1. **Assess** which owning documents (map below) the diff makes stale, using the update triggers. Also search `README.md`, `docs/` and this file for every class, setting, event, table or endpoint name the change adds, renames or removes.
+2. **Update** only what became stale: the affected sections, diagrams, configuration tables, feature list, limitations and roadmap status. Don't rewrite unaffected text, and don't copy a fact into a second document; link to its owner.
+3. **Ship together:** documentation updates go into the same commit or pull request as the implementation.
+4. **Verify** them as part of the implementation's verification (see Verification).
+5. **Report** in the implementation summary (and the PR body) which documents were updated, or state "No documentation changes needed" with a one-line reason.
 
 **Ownership map:**
 
@@ -120,7 +127,10 @@ Documentation describes the implemented behaviour, checked against the code, `ap
 - A new adapter or port → the component diagram and table in `docs/ARCHITECTURE.md` (and its selector in `docs/CONFIGURATION.md`).
 - A Compose, volume or Dockerfile change → `docs/DEPLOYMENT.md`.
 - Schema reconciliation SQL or a moved event package → `docs/DEVELOPMENT.md`.
-- A completed roadmap item → its checkbox in `docs/ROADMAP.md` and the README status table.
+- A completed roadmap item → its checkbox in `docs/ROADMAP.md`, the README status table and features, and "Implemented vs planned" in this file.
+- A bug fix that changes documented behaviour, or resolves a documented limitation or a linked defect issue → the owning section and its "Limitations" (and the README limitations summary); remove the issue reference once it is fixed.
+- A refactoring that renames, moves or removes a documented class, package, setting, event, table or endpoint → every document that names it, including diagrams and code comments that point to docs.
+- A removed capability → the README features, the owning document and its limitations.
 
 ## Verification
 - `./mvnw verify` must pass.
@@ -131,7 +141,12 @@ Documentation describes the implemented behaviour, checked against the code, `ap
   - ingestion event wiring
   It stays mandatory when new document or media types are added. If you're unsure whether a change qualifies, run it.
 - **Targeted verification** for unrelated changes, such as web UI or REST mapping, a table outside the RAG path, documentation or logging: `./mvnw verify` plus a check aimed at the changed behaviour (an endpoint call, a startup log line, or read-only SQL).
-- Documentation changes: check that every relative link and `#anchor` in `README.md` and `docs/*.md` resolves (GitHub heading slugs). When settings change, also check that every variable in `.env.example`, every `${VAR}` in `application.yaml` and every `@Value` placeholder appears in `docs/CONFIGURATION.md` with a matching default.
+- **Documentation check** (every change, see Documentation):
+  - The diff is checked against the update triggers, and the updated statements are checked against the implementation.
+  - No document still names a renamed or removed identifier.
+  - When docs changed: every relative link and `#anchor` in `README.md` and `docs/*.md` resolves (GitHub heading slugs), and every changed Mermaid block is closed.
+  - When settings changed: every variable in `.env.example`, every `${VAR}` in `application.yaml` and every `@Value` placeholder appears in `docs/CONFIGURATION.md` with a matching default.
+  - The result is stated: the documents updated, or "No documentation changes needed" with the reason.
 - New document types or media types: also verify with representative samples of that type (for example a clear and a low-quality JPEG/PNG receipt), and check that the ingestion job reaches COMPLETED or FAILED with a meaningful error.
 
 ## Gotchas

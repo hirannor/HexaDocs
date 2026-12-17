@@ -33,3 +33,4 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Start the app and check the bean is active (startup log).
    - **On the ingestion, retrieval or answer path** (extraction, chunking, embeddings, vector or BM25 search, classification, rewriting, prompts): run the full R01–R07 regression in `docs/RAG-EVALUATION.md`, plus representative samples of any new document or media type.
    - **Otherwise** (for example file storage, messaging or a non-RAG integration): do targeted checks that the port behaves as expected through its use case. See `CLAUDE.md` → Verification.
+   - **Documentation check** (`CLAUDE.md` → Verification): the diagram, the configuration tables and any behaviour the adapter changes (for example in `docs/INGESTION.md` or `docs/RETRIEVAL-AND-CHAT.md`) match the implementation. Report the documents updated.

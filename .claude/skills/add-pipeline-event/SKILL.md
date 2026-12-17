@@ -54,6 +54,8 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - `docs/INGESTION.md`: the pipeline workflow and event chain, and the progress-state table if the UI shows a new state.
    - `docs/EVENT-DELIVERY.md`: the routing table (must list exactly the classes in `OUTBOX_ROUTED`), the transaction-boundaries table, and the recovery stage table if `IngestionStage` changes.
    - New settings in `docs/CONFIGURATION.md`; a moved event package in `docs/DEVELOPMENT.md`.
+   - The stage's limitations (duration, failure modes) in the owning document's "Limitations", and the README features or status table if the stage adds a capability.
+   - Commit the documentation with the stage, and run the documentation check from `CLAUDE.md` → Verification in step 9.
 9. **Verify.**
    - `./mvnw verify`.
    - A stage inside the ingestion chain always meets the full-regression criterion, because job completion depends on it. Start the stack and upload `samples/hexadocs_rag_test.pdf`. The job in `HEX_INGESTION_JOBS` must reach `COMPLETED`. Then run R01–R07 from `docs/RAG-EVALUATION.md`.

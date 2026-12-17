@@ -26,4 +26,5 @@ paths:
   - Domain `*NotFound` → 404 (add new ones to the handler), `IllegalArgumentException` → 400, Spring MVC exceptions keep their framework status and headers, any other exception → 500 with a generic `detail` (the stack trace is only logged).
   - Domain exceptions carry no HTTP concepts. `UnsupportedDocumentMediaType` → 415 (content-based media type detection on upload). `@Valid` is not used yet.
   - `api.js` reads `detail` from the error body and falls back to `Request failed (<status>)` for empty or non-JSON bodies.
-- Planned (ROADMAP Phase 1): uploads become multi-format. The PDF-only checks here and in `validation.js` and `workspace.html` will need to change along with the backend MIME detection.
+- Uploads accept PDF, JPEG and PNG. `validation.js` (file name and type check) and `workspace.html` (`accept` list) repeat that list, so a new media type changes both along with `DOCUMENT_SUPPORTED_MEDIA_TYPES` and the backend detection.
+- Documentation (see `CLAUDE.md` → Documentation): REST endpoints and upload behaviour are described in `docs/INGESTION.md` (upload, progress states), and chat endpoints in `docs/RETRIEVAL-AND-CHAT.md`. A changed path, parameter or state updates them; a changed workflow step updates the README "Typical workflow".

@@ -43,32 +43,32 @@ Use `gh` from PATH. If it is missing from PATH (common in the tool shells), use 
 4. Use the branch name written in the issue (prefixes `feature/ fix/ refactor/ chore/ docs/ test/`). If it has none, derive `feature/<n>-<slug>` and say so.
 
 ## 3. Plan and approval
-Present a concise plan: scope, affected components and port boundaries, tests, risks, documentation updates per `CLAUDE.md` → Documentation, and whether the full R01–R07 regression applies. Use plan mode or ExitPlanMode. **Make no code changes before explicit approval.**
+Present a concise plan: scope, affected components and port boundaries, tests, risks, the documentation impact (the documents the change will make stale per `CLAUDE.md` → Documentation, or "none" with the reason), and whether the full R01–R07 regression applies. Use plan mode or ExitPlanMode. **Make no code changes before explicit approval.**
 
 ## 4. Implementation
 - Approved scope only. Preserve existing behaviour (especially PDF ingestion) unless the issue requires a change.
 - Follow existing architecture and conventions. No unrelated refactoring or speculative abstractions.
 - Add or update automated tests per `.claude/rules/testing.md`.
-- Update the documentation per `CLAUDE.md` → Documentation (ownership map and update triggers) in the same change.
+- Update the documentation as part of the implementation, not as a follow-up: follow `CLAUDE.md` → Documentation (assess, update only what became stale, one owner per fact). This applies to features, bug fixes, refactorings and configuration changes alike, and the issue does not need to ask for it.
 
 ## 5. Verification
 - Run targeted tests, then `mvnw.cmd verify`.
 - Apply the `CLAUDE.md` Verification section. The issue may add requirements (label `rag-regression`).
 - Review the full diff, including untracked files, for scope creep and secrets.
 - Check every acceptance criterion and record the evidence.
-- Documentation consistency: check the diff against the update triggers in `CLAUDE.md` → Documentation (settings → `docs/CONFIGURATION.md`, events → `docs/INGESTION.md` and `docs/EVENT-DELIVERY.md`, adapters → `docs/ARCHITECTURE.md`, Compose → `docs/DEPLOYMENT.md`, roadmap items → `docs/ROADMAP.md` and the README status table), and run the link and anchor check when docs changed.
+- Run the documentation check from `CLAUDE.md` → Verification and record its result: the documents updated, or "No documentation changes needed" with the reason.
 - Defects found but not fixed: list them as follow-up issue proposals for the PR and the completion report. Don't fix them in the issue's scope.
 - Report failed checks and checks that could not be run (for example no Docker or Ollama). Do not commit or push after a failed or skipped required check unless the user explicitly approves.
 
 ## 6. Commit and push
-1. Stage explicit paths, never `git add -A`.
+1. Stage explicit paths, never `git add -A`. Include the documentation updates in the same commit as the implementation.
 2. Conventional commit, `<feat|fix|refactor|docs|test|chore>: <lowercase summary>`, with `Refs #<n>` in the body. Do not use `Closes`/`Fixes`. Add the session's Co-Authored-By trailer.
 3. `git push -u origin <branch>`. If it is rejected, stop and report.
 
 ## 7. Pull request
 1. Check for an existing PR for the branch (`gh pr list --head <branch> --state all`). If one is open, update its body instead of creating another.
-2. Otherwise `gh pr create --base <default> --head <branch>` with the commit's conventional title. The body has a summary, `Refs #<n>` (never `Closes`/`Fixes`), the verification results including skipped checks, defects found but not fixed as follow-up issue proposals, and the session's PR attribution line.
+2. Otherwise `gh pr create --base <default> --head <branch>` with the commit's conventional title. The body has a summary, `Refs #<n>` (never `Closes`/`Fixes`), the verification results including skipped checks, a documentation section (documents updated, or "No documentation changes needed" with the reason), defects found but not fixed as follow-up issue proposals, and the session's PR attribution line.
 3. Leave it open. Do not merge it, enable auto-merge, close the issue or delete the branch. Report the PR URL and stop.
 
 ## 8. Completion report
-Issue number and title · branch · implementation summary · changed files · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · PR URL and state (open, awaiting manual review) · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
+Issue number and title · branch · implementation summary · changed files · documentation updates (or "No documentation changes needed" with the reason) · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · PR URL and state (open, awaiting manual review) · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
