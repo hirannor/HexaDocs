@@ -23,7 +23,8 @@ import java.util.function.Supplier;
 
 @Component
 class LocalFileSystemDocumentStorage implements DocumentStorage {
-    private static final Map<DocumentMediaType, String> EXTENSIONS = Map.of(DocumentMediaType.PDF, ".pdf");
+    private static final Map<DocumentMediaType, String> EXTENSIONS = Map.of(DocumentMediaType.PDF, ".pdf",
+            DocumentMediaType.JPEG, ".jpg", DocumentMediaType.PNG, ".png");
 
     private final String rootPath;
 

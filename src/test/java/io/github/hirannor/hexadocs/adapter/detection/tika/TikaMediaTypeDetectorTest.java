@@ -17,12 +17,23 @@ class TikaMediaTypeDetectorTest {
     private final TikaMediaTypeDetector detector = new TikaMediaTypeDetector();
 
     @Test
+    void detectsSyntheticImageSamplesByContent() throws Exception {
+        final Path dir = Path.of("src", "test", "resources", "io", "github", "hirannor", "hexadocs", "adapter",
+                "extraction", "image");
+
+        assertThat(detector.detect(Files.readAllBytes(dir.resolve("sample.jpg")))).isEqualTo(DocumentMediaType.JPEG);
+        assertThat(detector.detect(Files.readAllBytes(dir.resolve("sample.png")))).isEqualTo(DocumentMediaType.PNG);
+        assertThat(detector.detect(Files.readAllBytes(dir.resolve("sample.gif"))))
+                .isEqualTo(DocumentMediaType.of("image/gif"));
+    }
+
+    @Test
     void detectsPdfFromItsSignature() throws Exception {
         assertThat(detector.detect(Files.readAllBytes(SAMPLE_PDF))).isEqualTo(DocumentMediaType.PDF);
     }
 
     @Test
-    void detectsPngEvenThoughItIsNotSupportedYet() {
+    void detectsPngFromItsSignature() {
         final byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
 
         assertThat(detector.detect(png)).isEqualTo(DocumentMediaType.of("image/png"));

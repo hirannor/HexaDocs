@@ -45,7 +45,7 @@ Extend the existing document ingestion pipeline to support
 additional file formats.
 
 - [x] Content-based MIME type detection.
-- [ ] JPEG and PNG image upload support.
+- [x] JPEG and PNG image upload support.
 - [x] Media-type-based text extraction strategies.
 - [x] Shared OCR processing infrastructure.
 - [ ] Image preprocessing and OCR optimization.

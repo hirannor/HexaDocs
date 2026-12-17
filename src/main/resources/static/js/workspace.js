@@ -49,11 +49,11 @@ function storage(key, value) {
 function controls() {
     $('newChat').disabled = !validation.canCreateConversation(state);
     $('emptyAction').disabled = state.kb ? !validation.canCreateConversation(state) : state.creating || state.uploading;
-    $('conversationHint').textContent = !state.kb ? 'Select a knowledge base first.' : state.kb.readyDocumentCount === 0 ? 'Upload and index a PDF first.' : state.kb.readyDocumentCount == null ? 'Document readiness is verified by the server, if supported.' : '';
+    $('conversationHint').textContent = !state.kb ? 'Select a knowledge base first.' : state.kb.readyDocumentCount === 0 ? 'Upload and index a document first.' : state.kb.readyDocumentCount == null ? 'Document readiness is verified by the server, if supported.' : '';
     $('uploadFields').disabled = !validation.canUpload(state);
     $('upload').disabled = !validation.canUpload(state) || !!fileError() || !$('language').value;
     $('uploadSpinner').hidden = $('uploadProgress').hidden = !state.uploading;
-    $('uploadLabel').textContent = state.uploading ? 'Uploading…' : 'Upload PDF';
+    $('uploadLabel').textContent = state.uploading ? 'Uploading…' : 'Upload document';
     $('uploadForm').setAttribute('aria-busy', String(state.uploading));
     $('kb').disabled = state.creating || state.uploading;
     $('newKb').disabled = state.creating || state.uploading;
@@ -71,7 +71,7 @@ function empty() {
     const hasMessages = $('messages').childElementCount > 0;
     $('empty').hidden = hasMessages;
     $('emptyTitle').textContent = state.loading ? 'Loading conversation…' : state.conversation ? 'What would you like to know?' : state.kb ? 'Start exploring your documents.' : 'Your documents, in conversation.';
-    $('emptyText').textContent = state.loading ? 'Retrieving your messages.' : state.conversation ? 'Ask a question about this knowledge base.' : state.kb ? 'Upload a PDF in Documents, then create a conversation.' : 'Create or select a knowledge base to get started.';
+    $('emptyText').textContent = state.loading ? 'Retrieving your messages.' : state.conversation ? 'Ask a question about this knowledge base.' : state.kb ? 'Upload a document in Documents, then create a conversation.' : 'Create or select a knowledge base to get started.';
     $('emptyAction').hidden = !!state.conversation || state.loading;
     $('emptyAction').textContent = state.kb ? 'New conversation' : 'Create knowledge base';
 }
@@ -97,7 +97,7 @@ function renderConversations() {
 }
 
 function renderUploads() {
-    $('documentContext').textContent = state.kb ? `Upload PDFs to ${state.kb.name}.` : 'Select a knowledge base to upload PDFs.';
+    $('documentContext').textContent = state.kb ? `Upload documents to ${state.kb.name}.` : 'Select a knowledge base to upload documents.';
     const entries = state.uploads.get(idOf(state.kb?.id)) || [];
     $('uploads').replaceChildren(...(entries.length ? entries.map(uploadItem) : [node('p', 'No uploads this session.', 'muted')]));
 }
@@ -286,7 +286,7 @@ function openCreate(kind) {
     if (state.creating || state.uploading || kind === 'conversation' && !validation.canCreateConversation(state)) return;
     state.dialogKind = kind;
     $('dialogTitle').textContent = kind === 'kb' ? 'Create knowledge base' : 'New conversation';
-    $('dialogDescription').textContent = kind === 'kb' ? 'Group related PDF documents in a collection.' : `Start a conversation in ${state.kb.name}.`;
+    $('dialogDescription').textContent = kind === 'kb' ? 'Group related documents in a collection.' : `Start a conversation in ${state.kb.name}.`;
     $('createName').value = '';
     $('dialogError').textContent = '';
     $('createDialog').showModal();
@@ -450,7 +450,7 @@ for (const type of ['dragover', 'dragleave', 'drop']) $('dropzone').addEventList
     $('dropzone').classList.toggle('drag', type === 'dragover' && !state.uploading && !!state.kb);
     if (type === 'drop' && validation.canUpload(state)) {
         if (event.dataTransfer.files.length !== 1) {
-            setUploadStatus('Choose one PDF at a time.', 'error');
+            setUploadStatus('Choose one file at a time.', 'error');
             return;
         }
         $('file').files = event.dataTransfer.files;

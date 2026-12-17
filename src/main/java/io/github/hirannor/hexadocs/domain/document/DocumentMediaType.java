@@ -10,6 +10,8 @@ import java.util.Locale;
  */
 public record DocumentMediaType(String value) {
     public static final DocumentMediaType PDF = new DocumentMediaType("application/pdf");
+    public static final DocumentMediaType JPEG = new DocumentMediaType("image/jpeg");
+    public static final DocumentMediaType PNG = new DocumentMediaType("image/png");
 
     public DocumentMediaType {
         if (value == null || value.isBlank()) {
