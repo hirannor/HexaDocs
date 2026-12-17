@@ -61,7 +61,8 @@ class DocumentVectorIndexingServiceTest {
 
         when(documents.findById(documentId)).thenReturn(Optional.of(
                 new Document(documentId, knowledgeBaseId, "doc.pdf", null, DocumentLanguage.ENGLISH,
-                        io.github.hirannor.hexadocs.domain.document.DocumentMediaType.PDF)));
+                        io.github.hirannor.hexadocs.domain.document.DocumentMediaType.PDF,
+                    io.github.hirannor.hexadocs.domain.document.DocumentType.GENERAL)));
         when(texts.load(documentId)).thenReturn(List.of(new ExtractedPage(1, "text", ExtractionMethod.TEXT_LAYER)));
         // 25 chunks -> two batches (20 + 5)
         when(chunker.chunk(any())).thenReturn(IntStream.range(0, 25)

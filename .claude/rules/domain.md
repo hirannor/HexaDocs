@@ -18,4 +18,6 @@ paths:
 - Domain events: `record X(MessageId id, …, Instant occurredAt) implements DomainEvent` with `static record(..)`.
 - Repository interfaces (`save`, `findById → Optional`, `findBy…`, `existsBy…`) take and return domain types, not strings.
 - Not found: `XNotFound extends RuntimeException` in the aggregate package (used by `KnowledgeBase` and `Conversation`).
-- Planned (ROADMAP Phase 2+, not present yet): `DocumentType` and receipt-related aggregates. Add them as new aggregate packages, keep `Document` the entry point for every upload, and keep media type separate from document type.
+- `DocumentType` (`GENERAL`, `RECEIPT`) is a value on `Document`, separate from `DocumentMediaType`. `Document.register(..)` starts it as `GENERAL`, and `classifyAs(..)` records the classified type. The domain initializes it; the database column has no default.
+- `IngestionJob` progress flags (`textExtracted`, `documentClassified`) are initialized by the domain and drive `currentStage()`. `markDocumentClassified()` requires extracted text, is idempotent and is a no-op for a finished job.
+- Planned (ROADMAP Phase 3+, not present yet): receipt-related aggregates. Add them as new aggregate packages, keep `Document` the entry point for every upload, and keep media type separate from document type.

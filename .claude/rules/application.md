@@ -9,7 +9,8 @@ paths:
 - Services are package-private `@Service` classes with package-private constructors. One service may implement several use cases (`IngestionJobService`). Writes use `@Transactional(propagation = Propagation.REQUIRES_NEW)`.
   - Outlier: `ConversationService` and `ConversationHistoryService` are public. Don't copy that.
 - Orchestration between contexts happens in `@EventListener` handlers (`ingestionpipeline/IngestionPipelineEventHandler`, `chat/event/AnswerEventHandler`) that call use-case interfaces. Services don't call other services' implementations.
-- Pipeline-stage contract (`DocumentTextExtractionService`, `DocumentVectorIndexingService`):
+- Pipeline-stage contract (`DocumentTextExtractionService`, `DocumentClassificationService`, `DocumentVectorIndexingService`):
+  - **Late results:** a stage whose result must not be overwritten (classification) rechecks the job under its row lock at the start of the result transaction (`IngestionJobProgressRecording.markDocumentClassified` returns `false` for a finished or already classified job) and discards the result without changes or events.
   - **Contract:** a stage failure never escapes. The stage publishes `XFailed.record(ingestionJobId, message)`, and a handler turns every `*Failed` event into `IngestionJobFailing.fail(..)`.
   - **Where to catch:** once, at the stage boundary (the use-case method body). Catch `Exception`, never `Throwable` or `Error`. Don't add catch blocks deeper in helpers or adapters just to swallow errors. Let them throw specific exceptions instead of returning null or empty values.
   - **On catch:**
@@ -18,7 +19,7 @@ paths:
     - Publish a meaningful message: `e.getMessage()`, or the exception's class name when that is null.
 - Stall recovery (`ingestionpipeline/service/StalledIngestionJobRecoveryService`, triggered by `StalledIngestionJobRecoveryScheduler`):
   - It is a use case (`StalledIngestionJobRecovering`) that works against `IngestionJobRepository` and `MessagePublisher` only.
-  - It claims stalled jobs with row locks and, in the same transaction, counts the attempt and publishes the current stage's existing input event through the outbox. After `INGESTION_RECOVERY_MAX_ATTEMPTS` it fails the job.
+  - It claims stalled jobs with row locks and, in the same transaction, counts the attempt and publishes the current stage's existing input event through the outbox (`TEXT_EXTRACTION` → `IngestionJobStarted`, `DOCUMENT_CLASSIFICATION` → `DocumentTextExtracted`, `VECTOR_INDEXING` → `DocumentClassified`). After `INGESTION_RECOVERY_MAX_ATTEMPTS` it fails the job.
   - It fails jobs through the domain `fail(..)` transition, because `IngestionJobFailing` runs `REQUIRES_NEW` and would wait for the lock recovery already holds.
   - Job state changes elsewhere load the job with `findByIdForUpdate`.
   - Recovery adds no new event types. A stage it re-drives must tolerate duplicate and late input events.

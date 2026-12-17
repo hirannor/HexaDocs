@@ -18,9 +18,14 @@ class IngestionJobToStatusResponseMapperTest {
     private final IngestionJobToStatusResponseMapper mapper = new IngestionJobToStatusResponseMapper(documentId);
 
     private IngestionJob job(final JobStatus status, final boolean textExtracted, final String error) {
+        return job(status, textExtracted, false, error);
+    }
+
+    private IngestionJob job(final JobStatus status, final boolean textExtracted, final boolean documentClassified,
+                             final String error) {
         return IngestionJob.empty().id(IngestionJobId.generate()).documentId(documentId)
-                .kbId(KnowledgeBaseId.generate()).status(status).textExtracted(textExtracted).error(error)
-                .updatedAt(Instant.now()).create();
+                .kbId(KnowledgeBaseId.generate()).status(status).textExtracted(textExtracted)
+                .documentClassified(documentClassified).error(error).updatedAt(Instant.now()).create();
     }
 
     @Test
@@ -39,8 +44,20 @@ class IngestionJobToStatusResponseMapperTest {
 
     @Test
     void runningJobReportsItsStage() {
-        assertThat(mapper.apply(Optional.of(job(JobStatus.RUNNING, false, null))).state()).isEqualTo("EXTRACTING");
-        assertThat(mapper.apply(Optional.of(job(JobStatus.RUNNING, true, null))).state()).isEqualTo("INDEXING");
+        assertThat(mapper.apply(Optional.of(job(JobStatus.RUNNING, false, false, null))).state())
+                .isEqualTo("EXTRACTING");
+        assertThat(mapper.apply(Optional.of(job(JobStatus.RUNNING, true, false, null))).state())
+                .isEqualTo("CLASSIFYING");
+        assertThat(mapper.apply(Optional.of(job(JobStatus.RUNNING, true, true, null))).state())
+                .isEqualTo("INDEXING");
+    }
+
+    @Test
+    void runningStateIsNotFinished() {
+        final var response = mapper.apply(Optional.of(job(JobStatus.RUNNING, true, false, null)));
+
+        assertThat(response.finished()).isFalse();
+        assertThat(response.error()).isNull();
     }
 
     @Test

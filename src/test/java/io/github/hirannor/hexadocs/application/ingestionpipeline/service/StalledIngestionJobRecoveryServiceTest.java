@@ -1,5 +1,6 @@
 package io.github.hirannor.hexadocs.application.ingestionpipeline.service;
 
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
@@ -85,8 +86,8 @@ class StalledIngestionJobRecoveryServiceTest {
     }
 
     @Test
-    void vectorIndexingStageIsRedrivenWithDocumentTextExtracted() {
-        final IngestionJob job = job(JobStatus.RUNNING, true, 1);
+    void documentClassificationStageIsRedrivenWithDocumentTextExtracted() {
+        final IngestionJob job = job(JobStatus.RUNNING, true, false, 1);
         givenClaimed(job);
 
         service.recoverStalled();
@@ -96,6 +97,22 @@ class StalledIngestionJobRecoveryServiceTest {
         assertThat(publishedMessage()).isInstanceOfSatisfying(DocumentTextExtracted.class, event -> {
             assertThat(event.ingestionJobId()).isEqualTo(job.id());
             assertThat(event.document()).isEqualTo(documentId);
+            assertThat(event.knowledgeBaseId()).isEqualTo(knowledgeBaseId);
+        });
+    }
+
+    @Test
+    void vectorIndexingStageIsRedrivenWithDocumentClassified() {
+        final IngestionJob job = job(JobStatus.RUNNING, true, true, 1);
+        givenClaimed(job);
+
+        service.recoverStalled();
+
+        assertThat(job.recoveryAttempts()).isEqualTo(2);
+        verify(ingestionJobs).save(job);
+        assertThat(publishedMessage()).isInstanceOfSatisfying(DocumentClassified.class, event -> {
+            assertThat(event.ingestionJobId()).isEqualTo(job.id());
+            assertThat(event.documentId()).isEqualTo(documentId);
             assertThat(event.knowledgeBaseId()).isEqualTo(knowledgeBaseId);
         });
     }
@@ -130,7 +147,7 @@ class StalledIngestionJobRecoveryServiceTest {
 
     @Test
     void jobAtTheLimitIsFailedWithoutRedrive() {
-        final IngestionJob job = job(JobStatus.RUNNING, true, MAX_ATTEMPTS);
+        final IngestionJob job = job(JobStatus.RUNNING, true, true, MAX_ATTEMPTS);
         givenClaimed(job);
 
         service.recoverStalled();
@@ -153,13 +170,26 @@ class StalledIngestionJobRecoveryServiceTest {
     }
 
     @Test
+    void documentClassificationStallAtTheLimitNamesItsStage() {
+        final IngestionJob job = job(JobStatus.RUNNING, true, false, MAX_ATTEMPTS);
+        givenClaimed(job);
+
+        service.recoverStalled();
+
+        assertThat(job.status()).isEqualTo(JobStatus.FAILED);
+        assertThat(job.error())
+                .isEqualTo("Ingestion stalled at stage DOCUMENT_CLASSIFICATION after 3 recovery attempts");
+        verify(messages, never()).publish(any());
+    }
+
+    @Test
     void recoveryIsBoundedByTheMaximumAttemptsOverTheJobsLifetime() {
         IngestionJob persisted = job(JobStatus.RUNNING, false, 0);
 
         for (int run = 0; run < MAX_ATTEMPTS + 3; run++) {
             // Each run loads the persisted state again, stale as after a full threshold without progress.
             final IngestionJob claimed = job(persisted.id(), persisted.status(), persisted.textExtracted(),
-                    persisted.recoveryAttempts(), persisted.error(), stale);
+                    persisted.documentClassified(), persisted.recoveryAttempts(), persisted.error(), stale);
             when(ingestionJobs.findStalledForUpdate(any(), anyInt()))
                     .thenReturn(claimed.isFinished() ? List.of() : List.of(claimed));
 
@@ -175,7 +205,8 @@ class StalledIngestionJobRecoveryServiceTest {
 
     @Test
     void jobsNotStalledByTheirOwnStateAreLeftUntouched() {
-        final IngestionJob fresh = job(IngestionJobId.generate(), JobStatus.RUNNING, false, 0, null, Instant.now());
+        final IngestionJob fresh = job(IngestionJobId.generate(), JobStatus.RUNNING, false, false, 0, null,
+                Instant.now());
         final IngestionJob completed = job(JobStatus.COMPLETED, true, 0);
         final IngestionJob failed = job(JobStatus.FAILED, false, 0);
         givenClaimed(fresh, completed, failed);
@@ -201,11 +232,18 @@ class StalledIngestionJobRecoveryServiceTest {
     }
 
     private IngestionJob job(final JobStatus status, final boolean textExtracted, final int recoveryAttempts) {
-        return job(IngestionJobId.generate(), status, textExtracted, recoveryAttempts, null, stale);
+        return job(status, textExtracted, false, recoveryAttempts);
+    }
+
+    private IngestionJob job(final JobStatus status, final boolean textExtracted, final boolean documentClassified,
+                             final int recoveryAttempts) {
+        return job(IngestionJobId.generate(), status, textExtracted, documentClassified, recoveryAttempts, null,
+                stale);
     }
 
     private IngestionJob job(final IngestionJobId id, final JobStatus status, final boolean textExtracted,
-                             final int recoveryAttempts, final String error, final Instant updatedAt) {
+                             final boolean documentClassified, final int recoveryAttempts, final String error,
+                             final Instant updatedAt) {
         return IngestionJob.empty()
                 .id(id)
                 .documentId(documentId)
@@ -213,6 +251,7 @@ class StalledIngestionJobRecoveryServiceTest {
                 .status(status)
                 .error(error)
                 .textExtracted(textExtracted)
+                .documentClassified(documentClassified)
                 .recoveryAttempts(recoveryAttempts)
                 .updatedAt(updatedAt)
                 .create();

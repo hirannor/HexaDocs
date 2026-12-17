@@ -41,6 +41,12 @@
             <column name="RECOVERY_ATTEMPTS" type="INTEGER">
                 <constraints nullable="false"/>
             </column>
+
+            <!-- Set once document classification has been recorded, so duplicate classification runs and their
+                 failures are ignored. Initialized by the domain; no database default. -->
+            <column name="DOCUMENT_CLASSIFIED" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
         </createTable>
 
         <createIndex tableName="HEX_INGESTION_JOBS"

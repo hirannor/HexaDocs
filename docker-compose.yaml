@@ -52,6 +52,7 @@ services:
       CHAT_PROVIDER: ${CHAT_PROVIDER:-ollama}
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:14b}
       QUERY_REWRITER_MODEL: ${QUERY_REWRITER_MODEL:-mistral}
+      DOCUMENT_CLASSIFIER_MODEL: ${DOCUMENT_CLASSIFIER_MODEL:-${CHAT_MODEL:-qwen2.5:14b}}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
     entrypoint:
@@ -99,6 +100,11 @@ services:
           if [ "$${QUERY_REWRITER_MODEL}" != "$${CHAT_MODEL}" ]; then
             pull_model "$${QUERY_REWRITER_MODEL}"
           fi
+
+          if [ "$${DOCUMENT_CLASSIFIER_MODEL}" != "$${CHAT_MODEL}" ] \
+            && [ "$${DOCUMENT_CLASSIFIER_MODEL}" != "$${QUERY_REWRITER_MODEL}" ]; then
+            pull_model "$${DOCUMENT_CLASSIFIER_MODEL}"
+          fi
         fi
 
         if [ "$${EMBEDDING_PROVIDER}" = "ollama" ]; then
@@ -135,6 +141,8 @@ services:
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:14b}
 
       QUERY_REWRITER_MODEL: ${QUERY_REWRITER_MODEL:-mistral}
+
+      DOCUMENT_CLASSIFIER_MODEL: ${DOCUMENT_CLASSIFIER_MODEL:-${CHAT_MODEL:-qwen2.5:14b}}
 
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}

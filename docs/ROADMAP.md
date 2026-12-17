@@ -56,8 +56,8 @@ additional file formats.
 Introduce automatic classification of extracted document content
 to enable specialized document processing.
 
-- [ ] AI-powered document classification.
-- [ ] Document type representation within the domain model.
+- [x] AI-powered document classification.
+- [x] Document type representation within the domain model.
 - [ ] Document-type-based processing strategies.
 - [ ] General document processing.
 - [ ] Receipt-specific document processing.

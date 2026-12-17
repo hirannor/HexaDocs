@@ -1,7 +1,7 @@
 package io.github.hirannor.hexadocs.adapter.persistence.jpa.document;
 
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.document.mapping.DocumentEntityToDomainMapper;
-import io.github.hirannor.hexadocs.adapter.persistence.jpa.document.mapping.DocumentToEntityMapper;
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.document.mapping.DocumentModeller;
 import io.github.hirannor.hexadocs.domain.document.Document;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
@@ -15,20 +15,22 @@ import java.util.function.Function;
 @Repository
 class JpaDocumentMetadataRepository implements DocumentMetadataRepository {
     private final Function<DocumentEntity, Document> mapToDomain;
-    private final Function<Document, DocumentEntity> mapToEntity;
 
     private final DocumentMetadataSpringDataJpaRepository documentMetadata;
 
     JpaDocumentMetadataRepository(final DocumentMetadataSpringDataJpaRepository documentMetadata) {
         this.documentMetadata = documentMetadata;
         this.mapToDomain = new DocumentEntityToDomainMapper();
-        this.mapToEntity = new DocumentToEntityMapper();
     }
 
     @Override
     public void save(final Document document) {
-        final DocumentEntity toPersist = mapToEntity.apply(document);
-        documentMetadata.save(toPersist);
+        final DocumentEntity entity = documentMetadata.findByDocumentId(document.id().asText())
+                .orElseGet(DocumentEntity::new);
+
+        DocumentModeller.applyChangesFrom(document).to(entity);
+
+        documentMetadata.save(entity);
     }
 
     @Override

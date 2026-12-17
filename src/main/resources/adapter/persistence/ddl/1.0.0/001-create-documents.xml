@@ -37,6 +37,11 @@
 
             <column name="CREATED_AT" type="TIMESTAMP"/>
 
+            <!-- Set by the domain: GENERAL on registration, then the classified type. No database default. -->
+            <column name="DOCUMENT_TYPE" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+
         </createTable>
 
         <createIndex tableName="HEX_DOCUMENTS"

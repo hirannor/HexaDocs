@@ -30,6 +30,7 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
 - Text extractor selected by the document's recorded media type (a PDF extractor for `application/pdf` and an image extractor for `image/jpeg` and `image/png`), with OCR provided by one shared component
+- AI document classification after text extraction: the chat model classifies each document as `GENERAL` or `RECEIPT` from its extracted text, and the type is recorded on the document (`HEX_DOCUMENTS.DOCUMENT_TYPE`). Invalid or uncertain model output falls back to `GENERAL`. Every document is still chunked and indexed as before
 - NLP-based semantic chunking
 - Token-aware chunk sizing and overlap
 - Asynchronous document processing
@@ -155,6 +156,7 @@ flowchart TB
         RELAY[Outbox Relay and Cleanup]
         DB[JPA Persistence incl. Outbox]
         CLASSIFICATION[Rule-Based Query Classifier]
+        DOC_CLASSIFIER[AI Document Classifier]
         WS[WebSocket]
     end
 
@@ -179,10 +181,13 @@ flowchart TB
     PORTS --- FILE
     PORTS --- DB
     PORTS --- CLASSIFICATION
+    PORTS --- DOC_CLASSIFIER
     PORTS --- WS
 
     AI --> OLLAMA[Ollama]
     AI --> OPENAI[OpenAI API]
+    DOC_CLASSIFIER -->|chat model| OLLAMA
+    DOC_CLASSIFIER -->|chat model| OPENAI
     RETRIEVAL --> VECTOR[pgvector]
     RETRIEVAL --> BM25[ParadeDB / BM25]
     VECTOR --> PG[(PostgreSQL)]
@@ -208,7 +213,7 @@ flowchart TB
     class REST,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,DOM,PORTS,RECOVERY core
     class PUBLISHER_API,OUTBOX_API,OCR_API shared
-    class AI,RETRIEVAL,NLP,PDF,TESS,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
+    class AI,RETRIEVAL,NLP,PDF,IMAGE,TESS,FILE,MSG,RELAY,DB,CLASSIFICATION,DOC_CLASSIFIER,WS outbound
     class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,DLQ,OLLAMA,OPENAI,VECTOR,BM25,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
@@ -243,12 +248,14 @@ flowchart TB
 
 ## 🤖 AI Models
 
-HexaDocs supports interchangeable AI providers through Spring AI. Answer generation and query rewriting share the configured chat provider, while embedding generation can use an independent provider.
+HexaDocs supports interchangeable AI providers through Spring AI. Answer generation, query rewriting and document classification share the configured chat provider, while embedding generation can use an independent provider.
 
-| Provider | Answer generation | Query rewriting | Embeddings |
-|---|---|---|---|
-| Ollama | Supported | Supported | Supported |
-| OpenAI | Supported | Supported | Supported |
+| Provider | Answer generation | Query rewriting | Document classification | Embeddings |
+|---|---|---|---|---|
+| Ollama | Supported | Supported | Supported | Supported |
+| OpenAI | Supported | Supported | Supported | Supported |
+
+Document classification uses the chat model unless `DOCUMENT_CLASSIFIER_MODEL` names another one (see [Document Classification](#document-classification)).
 
 ### Local configuration (recommended)
 
@@ -321,6 +328,9 @@ OCR Fallback (if required)
     ↓
 Text Normalization            ── commits page texts + progress + DocumentTextExtracted (outbox)
     ⇣
+Document Classification       ── chat model call outside any transaction, then commits
+                                 document type (GENERAL | RECEIPT) + progress + DocumentClassified (outbox)
+    ⇣
 Semantic Chunking
     ↓
 Embedding Generation
@@ -334,7 +344,7 @@ Job COMPLETED
 ⇣  event relayed from the outbox to RabbitMQ (publisher confirms) and consumed by the next stage
 ```
 
-A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
+Every document type continues to chunking and indexing; processing by document type is not implemented yet. A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`, including document classification when the chat model cannot be reached. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
 
 ### Question Answering
 
@@ -527,7 +537,7 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 
 ### Upload progress
 
-Uploading returns `202` immediately, and the pipeline then runs asynchronously. The page polls `GET /api/documents/{documentId}/ingestion` and shows each uploaded document moving through `QUEUED`, `EXTRACTING`, `INDEXING` and `COMPLETED` (or `FAILED` with the error), so you can see when it is ready to ask about.
+Uploading returns `202` immediately, and the pipeline then runs asynchronously. The page polls `GET /api/documents/{documentId}/ingestion` and shows each uploaded document moving through `QUEUED`, `EXTRACTING`, `CLASSIFYING`, `INDEXING` and `COMPLETED` (or `FAILED` with the error), so you can see when it is ready to ask about.
 
 ### Supported media types
 
@@ -566,6 +576,23 @@ WHERE ID = '003-create-ingestion-jobs' AND AUTHOR = 'hirannor'
   AND FILENAME = 'adapter/persistence/ddl/1.0.0/003-create-ingestion-jobs.xml';
 COMMIT;
 ```
+
+Document classification added `DOCUMENT_TYPE` to `HEX_DOCUMENTS` (`001-create-documents.xml`) and `DOCUMENT_CLASSIFIED` to `HEX_INGESTION_JOBS` (`003-create-ingestion-jobs.xml`). Both columns are set by the domain and have no database default. The temporary defaults below only fill existing rows: existing documents become `GENERAL`, and existing jobs keep their status.
+
+```sql
+BEGIN;
+ALTER TABLE HEX_DOCUMENTS ADD COLUMN DOCUMENT_TYPE VARCHAR(32) NOT NULL DEFAULT 'GENERAL';
+ALTER TABLE HEX_DOCUMENTS ALTER COLUMN DOCUMENT_TYPE DROP DEFAULT;
+ALTER TABLE HEX_INGESTION_JOBS ADD COLUMN DOCUMENT_CLASSIFIED BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE HEX_INGESTION_JOBS ALTER COLUMN DOCUMENT_CLASSIFIED DROP DEFAULT;
+UPDATE DATABASECHANGELOG SET MD5SUM = NULL
+WHERE AUTHOR = 'hirannor'
+  AND ((ID = '001-create-documents' AND FILENAME = 'adapter/persistence/ddl/1.0.0/001-create-documents.xml')
+    OR (ID = '003-create-ingestion-jobs' AND FILENAME = 'adapter/persistence/ddl/1.0.0/003-create-ingestion-jobs.xml'));
+COMMIT;
+```
+
+An unfinished job whose text was already extracted is then re-driven through classification by stall recovery.
 
 Once HexaDocs is released, applied changesets become immutable and schema changes are added as new changesets.
 
@@ -645,7 +672,7 @@ flowchart LR
 
 | Messages | Delivery |
 |---|---|
-| `DocumentRegistered`, `IngestionJobStarted`, `DocumentTextExtracted`, `DocumentTextExtractionFailed`, `DocumentVectorIndexed`, `DocumentVectorIndexingFailed` | Transactional outbox |
+| `DocumentRegistered`, `IngestionJobStarted`, `DocumentTextExtracted`, `DocumentTextExtractionFailed`, `DocumentClassified`, `DocumentClassificationFailed`, `DocumentVectorIndexed`, `DocumentVectorIndexingFailed` | Transactional outbox |
 | `KnowledgeBaseCreated`, `AnswerGenerated` | Sent directly to RabbitMQ, as before |
 
 A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`, as well as to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
@@ -667,6 +694,7 @@ A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROU
 | Upload | One transaction: `HEX_DOCUMENTS` row, stored file (deleted on rollback) and `DocumentRegistered` |
 | Job start | One transaction: `HEX_INGESTION_JOBS` row and `IngestionJobStarted` |
 | Text extraction | Loading the file, PDF parsing and OCR run outside any transaction. Then one short transaction writes the page texts (`HEX_DOCUMENT_TEXTS`), the job's text-extraction progress and `DocumentTextExtracted`. If it fails, all three roll back, and `DocumentTextExtractionFailed` is written afterwards in its own transaction. |
+| Document classification | Loading the page texts and the chat model call run outside any transaction. Then one short transaction locks the job row and rechecks it: if the job is finished or already classified, the result is late or a duplicate and is discarded without changes or events. Otherwise it writes the document type, the job's classification progress and `DocumentClassified`. If it fails, all three roll back, and `DocumentClassificationFailed` is written afterwards in its own transaction. |
 | Vector indexing | Chunking, embedding and vector writes run outside any transaction. Re-indexing is idempotent (deterministic vector ids, obsolete chunks removed), so a crash before the event is stored simply re-runs indexing on redelivery. `DocumentVectorIndexed` / `DocumentVectorIndexingFailed` are written in their own short transaction. |
 | Complete / fail | One transaction updating the job, loaded with a row lock |
 | Stall recovery | One transaction per batch: claims stalled jobs with `FOR UPDATE SKIP LOCKED`, and for each job writes the recovery attempt (or the failure) together with the re-drive event |
@@ -728,16 +756,17 @@ A job can stall when its next event is dead-lettered or lost. Every job state ch
   |---|---|---|
   | `JOB_START` | `PENDING` | The job is started (`IngestionJobStarted`) |
   | `TEXT_EXTRACTION` | `RUNNING`, text not extracted | `IngestionJobStarted` |
-  | `VECTOR_INDEXING` | `RUNNING`, text extracted | `DocumentTextExtracted` |
+  | `DOCUMENT_CLASSIFICATION` | `RUNNING`, text extracted, document not classified | `DocumentTextExtracted` |
+  | `VECTOR_INDEXING` | `RUNNING`, document classified | `DocumentClassified` |
 
   The `RECOVERY_ATTEMPTS` increment, `UPDATED_AT` and the outbox row are written in one transaction. The attempt counts as activity, so the job is re-driven again only after another full threshold without progress.
 - **Failure.** A job that is still stalled after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives becomes `FAILED` with `Ingestion stalled at stage <stage> after <n> recovery attempts`. No new events are introduced.
-- **Concurrency.** Recovery claims jobs with `FOR UPDATE SKIP LOCKED`. It is safe with several application instances and never handles the same job twice at once. Pipeline state changes (text extracted, complete, fail) load the job with a row lock too. Each side therefore decides on the latest committed state, and a late original event or a re-driven one can never overwrite `COMPLETED` or `FAILED`. Together with the idempotent consumers, only one of them takes effect.
+- **Concurrency.** Recovery claims jobs with `FOR UPDATE SKIP LOCKED`. It is safe with several application instances and never handles the same job twice at once. Pipeline state changes (text extracted, document classified, complete, fail) load the job with a row lock too. Each side therefore decides on the latest committed state, and a late original event or a re-driven one can never overwrite `COMPLETED` or `FAILED`. Together with the idempotent consumers, only one of them takes effect.
 - **Untouched jobs.** Jobs within the threshold, and `COMPLETED` or `FAILED` jobs, are never changed.
 - **Bounds.** Recovery publishes at most `INGESTION_RECOVERY_MAX_ATTEMPTS` events per job over the job's lifetime, then fails the job. During a long broker outage, re-drive rows wait in the outbox like any other event. Rows may stay pending even after their job has been failed, and are delivered and skipped once the broker is back. The number of recovery rows is bounded per job, not by the number of active jobs.
 
 > **Limitations.** Stall detection only sees whether the job's state changed. It cannot tell a lost event from a slow but healthy stage:
-> - A stage that takes longer than the threshold, including the time its event waits in the queue behind other documents, is re-driven while it is still running. Idempotency keeps the result correct, but the expensive work (OCR, embedding) can run again.
+> - A stage that takes longer than the threshold, including the time its event waits in the queue behind other documents, is re-driven while it is still running. Idempotency keeps the result correct, but the expensive work (OCR, the classification model call, embedding) can run again.
 > - A healthy job that exceeds the threshold `INGESTION_RECOVERY_MAX_ATTEMPTS + 1` times in a row is failed prematurely, for example during a broker outage that lasts longer than about `(INGESTION_RECOVERY_MAX_ATTEMPTS + 1) × INGESTION_STALL_THRESHOLD`.
 >
 > Keep the threshold well above the longest normal stage duration, including queue wait, for your documents and hardware.
@@ -885,7 +914,7 @@ Example questions:
 HexaDocs provides application-level configuration for:
 
 - Independent chat and embedding provider selection
-- Answer generation, query rewriting and embedding model selection
+- Answer generation, query rewriting, document classification and embedding model selection
 - Embedding dimensions and model-specific document/query prefixes
 - OpenAI API credentials
 - LLM temperature and output token limits
@@ -915,11 +944,27 @@ RETRIEVAL_RRF_RANK_CONSTANT=60
 
 Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` extension and a BM25 index. Setting `RETRIEVAL_HYBRID_ENABLED=false` enables vector-only retrieval.
 
+### Document Classification
+
+Each ingested document is classified once, after text extraction, with one call to the chat provider. The model receives the leading part of the extracted text and must answer with exactly `RECEIPT` or `GENERAL`. Surrounding quotes, markdown and punctuation are tolerated. Any other answer (an explanation, an unknown type, an empty response) is treated as uncertain, logged at `WARN` and recorded as `GENERAL`. If the model cannot be reached or returns an error, the job ends `FAILED` with that error. The type can be checked with read-only SQL:
+
+```sql
+SELECT NAME, MEDIA_TYPE, DOCUMENT_TYPE FROM HEX_DOCUMENTS ORDER BY CREATED_AT DESC;
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `DOCUMENT_CLASSIFIER_MODEL` | `CHAT_MODEL` | Chat model used for classification. Docker Compose pulls it through Ollama when it differs from the other chat models |
+| `DOCUMENT_CLASSIFIER_TEMPERATURE` | `0.0` | Sampling temperature |
+| `DOCUMENT_CLASSIFIER_MAX_TOKENS` | `8` | Output token limit; the answer is a single word |
+| `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` | `4000` | Leading characters of the extracted text sent to the model |
+
 ---
 
 ## ⚠️ Limitations
 
 - Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
+- Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type is recorded but not yet used for processing, shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.
@@ -942,7 +987,7 @@ acting on information contained within documents.
 
 Future development focuses on:
 
-- Automatic document classification and specialized processing.
+- Document-type-based specialized processing on top of the existing classification.
 - Structured information extraction from receipts and invoices.
 - Financial analytics and reporting.
 - AI tool calling and Model Context Protocol (MCP) integration.

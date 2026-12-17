@@ -38,6 +38,8 @@ public class IngestionJobModeller {
 
         entity.setTextExtracted(domain.textExtracted());
 
+        entity.setDocumentClassified(domain.documentClassified());
+
         entity.setUpdatedAt(domain.updatedAt());
 
         entity.setRecoveryAttempts(domain.recoveryAttempts());

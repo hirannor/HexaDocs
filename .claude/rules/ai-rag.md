@@ -9,7 +9,7 @@ paths:
 
 # AI, retrieval, chunking and extraction adapters
 
-- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `ChatPromptFactory` and `PromptProvider`.
+- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ChatPromptFactory` and `PromptProvider`.
 - Adding a prompt:
   1. Add a `.txt` file under `prompts/chat/`.
   2. Add a `PromptType` constant with Javadoc.
@@ -21,6 +21,11 @@ paths:
 - Scope every search path to the knowledge base: the vector filter expression, the `Bm25Search` `WHERE` clause and `SpringAiPgVectorDocumentContentReader`.
 - Hybrid search = `vectorSearch(candidateTopK)` + `Bm25Search` + `ReciprocalRankFusion` (`1/(k+rank)`, ties broken by id). Keep fusion deterministic. Fused results add the metadata keys `retrievalStrategy`, `fusionScore`, `vectorScore` and `bm25Score`.
 - `SpringAiQueryRewriter` must fall back to the original question on any suspicious output. Extend `sanitize` rather than trusting raw LLM text.
+- Document classification (`SpringAiDocumentClassifier`, port `application/document/port/classification/DocumentClassifier`):
+  - It is picked up by `SpringAiConfiguration`'s scan, like the query rewriter, and has no selector of its own. Settings are `adapter.ai.document-classifier.*` (`DOCUMENT_CLASSIFIER_*`, model defaults to `CHAT_MODEL`), validated in `DocumentClassifierProperties`.
+  - Its prompts live in `prompts/document-classifier/` (they are not chat prompts) and are registered as `PromptType.DOCUMENT_CLASSIFIER_*` in `ClasspathPromptProvider`. The user prompt has one `%s`: the leading `max-input-characters` of the text.
+  - Parse strictly: only an exact `DocumentType` name (after stripping quotes, markdown, punctuation and `<think>` blocks) is accepted. Anything else is uncertain and returns `GENERAL`. Never catch model-call failures in the adapter: they must fail the stage.
+  - A new `DocumentType` needs the enum constant, `DocumentTypeEntity` and both mappers, and a prompt update. The parser picks up new names automatically.
 - Some constants define behaviour: `NlpTextChunker` (250/40 tokens), `HybridPdfTextExtractor` (50 alphanumeric characters, 2% replacement ratio, 300 DPI), `DefaultContextBuilder` (8,000 characters) and `DocumentVectorIndexingService` (batch size 20). Changing them affects retrieval quality. Re-index and run the full R01–R07 regression in `docs/RAG-EVALUATION.md` afterwards. Changes in these adapters and prompts are on the ingestion, retrieval or answer path, so they meet the full-regression criterion in `CLAUDE.md` → Verification.
 - Text extraction by media type:
   - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. `HybridPdfTextExtractor` (`application/pdf`) and `OcrImageTextExtractor` (`image/jpeg`, `image/png`) exist today.
@@ -29,4 +34,4 @@ paths:
 - Planned (ROADMAP Phase 1–2):
   - Other media types get new `TextExtractor` implementations that declare their media types and use `OcrEngine`.
   - `HybridPdfTextExtractor` behaviour must not change.
-  - An AI document classifier is a new port and adapter. `QueryClassifier` and `RuleBasedQueryClassifier` are the precedent for the shape.
+  - Processing by document type (for example receipt extraction) branches on `Document.documentType()` after `DocumentClassified`. It is not implemented yet: today every type continues to vector indexing.

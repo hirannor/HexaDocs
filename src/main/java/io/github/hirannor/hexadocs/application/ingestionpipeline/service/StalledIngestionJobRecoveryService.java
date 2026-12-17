@@ -1,5 +1,6 @@
 package io.github.hirannor.hexadocs.application.ingestionpipeline.service;
 
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.ingestionpipeline.usecase.StalledIngestionJobRecovering;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
@@ -94,8 +95,10 @@ class StalledIngestionJobRecoveryService implements StalledIngestionJobRecoverin
             }
             case TEXT_EXTRACTION ->
                     messages.publish(IngestionJobStarted.record(job.id(), job.documentId(), job.knowledgeBaseId()));
-            case VECTOR_INDEXING ->
+            case DOCUMENT_CLASSIFICATION ->
                     messages.publish(DocumentTextExtracted.record(job.id(), job.documentId(), job.knowledgeBaseId()));
+            case VECTOR_INDEXING ->
+                    messages.publish(DocumentClassified.record(job.id(), job.documentId(), job.knowledgeBaseId()));
         }
 
         LOGGER.warn("Stalled ingestion job re-driven | ingestionJobId={} | documentId={} | stage={} | "

@@ -7,7 +7,8 @@ public record SpringAiConfigurationProperties(
         String provider,
         ChatProperties chat,
         EmbeddingProperties embedding,
-        QueryRewriterProperties queryRewriter
+        QueryRewriterProperties queryRewriter,
+        DocumentClassifierProperties documentClassifier
 ) {
 
     public record ChatProperties(
@@ -59,5 +60,36 @@ public record SpringAiConfigurationProperties(
             int maxQueryLength,
             int maxAdditionalCharacters
     ) {
+    }
+
+    /**
+     * Settings of the LLM document classifier.
+     *
+     * @param maxInputCharacters the number of leading characters of the extracted text sent to the model
+     */
+    public record DocumentClassifierProperties(
+            String model,
+            double temperature,
+            int maxTokens,
+            int maxInputCharacters
+    ) {
+
+        public DocumentClassifierProperties {
+            if (model == null || model.isBlank()) {
+                throw new IllegalArgumentException("Document classifier model must not be blank");
+            }
+
+            if (!Double.isFinite(temperature) || temperature < 0.0) {
+                throw new IllegalArgumentException("Document classifier temperature must not be negative");
+            }
+
+            if (maxTokens <= 0) {
+                throw new IllegalArgumentException("Document classifier max tokens must be positive");
+            }
+
+            if (maxInputCharacters <= 0) {
+                throw new IllegalArgumentException("Document classifier max input characters must be positive");
+            }
+        }
     }
 }

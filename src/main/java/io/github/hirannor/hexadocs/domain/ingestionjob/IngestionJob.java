@@ -16,18 +16,20 @@ public class IngestionJob extends AggregateRoot {
     private String error;
     private JobStatus status;
     private boolean textExtracted;
+    private boolean documentClassified;
     private Instant updatedAt;
     private int recoveryAttempts;
 
     IngestionJob(final IngestionJobId id, final DocumentId documentId, final KnowledgeBaseId knowledgeBaseId,
-                 final JobStatus status, final String error, final boolean textExtracted, final Instant updatedAt,
-                 final int recoveryAttempts) {
+                 final JobStatus status, final String error, final boolean textExtracted,
+                 final boolean documentClassified, final Instant updatedAt, final int recoveryAttempts) {
         this.id = Objects.requireNonNull(id);
         this.documentId = Objects.requireNonNull(documentId);
         this.knowledgeBaseId = Objects.requireNonNull(knowledgeBaseId);
         this.status = Objects.requireNonNull(status);
         this.error = error;
         this.textExtracted = textExtracted;
+        this.documentClassified = documentClassified;
         this.updatedAt = Objects.requireNonNull(updatedAt);
 
         if (recoveryAttempts < 0) {
@@ -43,7 +45,8 @@ public class IngestionJob extends AggregateRoot {
 
     public static IngestionJob create(StartIngestionJob command) {
         return new IngestionJobBuilder().id(IngestionJobId.generate()).documentId(command.documentId())
-                .kbId(command.knowledgeBaseId()).status(JobStatus.PENDING).updatedAt(Instant.now()).create();
+                .kbId(command.knowledgeBaseId()).status(JobStatus.PENDING).textExtracted(false)
+                .documentClassified(false).updatedAt(Instant.now()).recoveryAttempts(0).create();
     }
 
     public void start() {
@@ -73,6 +76,31 @@ public class IngestionJob extends AggregateRoot {
         }
 
         textExtracted = true;
+        touch();
+    }
+
+    /**
+     * Records that document classification succeeded, so a duplicate classification run or its failure is ignored
+     * afterwards. Idempotent, and a no-op for a finished job.
+     *
+     * @throws IllegalStateException if the job has not started or its text has not been extracted
+     */
+    public void markDocumentClassified() {
+        if (isFinished()) {
+            return;
+        }
+
+        requireStarted();
+
+        if (!textExtracted) {
+            throw new IllegalStateException("Job text not extracted: " + id);
+        }
+
+        if (documentClassified) {
+            return;
+        }
+
+        documentClassified = true;
         touch();
     }
 
@@ -145,7 +173,11 @@ public class IngestionJob extends AggregateRoot {
             return IngestionStage.JOB_START;
         }
 
-        return textExtracted ? IngestionStage.VECTOR_INDEXING : IngestionStage.TEXT_EXTRACTION;
+        if (!textExtracted) {
+            return IngestionStage.TEXT_EXTRACTION;
+        }
+
+        return documentClassified ? IngestionStage.VECTOR_INDEXING : IngestionStage.DOCUMENT_CLASSIFICATION;
     }
 
     private void requireStarted() {
@@ -184,6 +216,10 @@ public class IngestionJob extends AggregateRoot {
 
     public boolean textExtracted() {
         return textExtracted;
+    }
+
+    public boolean documentClassified() {
+        return documentClassified;
     }
 
     /**

@@ -13,7 +13,11 @@ public enum IngestionStage {
      */
     TEXT_EXTRACTION,
     /**
-     * The text has been extracted, and the vector index has not been built yet.
+     * The text has been extracted, and the document has not been classified yet.
+     */
+    DOCUMENT_CLASSIFICATION,
+    /**
+     * The document has been classified, and the vector index has not been built yet.
      */
     VECTOR_INDEXING
 }

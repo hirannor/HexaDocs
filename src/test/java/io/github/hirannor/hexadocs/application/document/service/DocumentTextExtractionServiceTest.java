@@ -12,6 +12,7 @@ import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.DocumentLanguage;
 import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
 import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
+import io.github.hirannor.hexadocs.domain.document.DocumentType;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
@@ -66,7 +67,7 @@ class DocumentTextExtractionServiceTest {
 
         documents = mock(DocumentMetadataRepository.class);
         when(documents.findById(documentId)).thenReturn(Optional.of(new Document(documentId, knowledgeBaseId, "doc.pdf",
-                null, DocumentLanguage.ENGLISH, DocumentMediaType.PDF)));
+                null, DocumentLanguage.ENGLISH, DocumentMediaType.PDF, DocumentType.GENERAL)));
         when(storage.loadById(documentId, DocumentMediaType.PDF)).thenReturn(Optional.of(new byte[]{1, 2, 3}));
 
         service = new DocumentTextExtractionService(documents, storage, new TextExtractorSelection(List.of(extractor)),
@@ -77,7 +78,7 @@ class DocumentTextExtractionServiceTest {
     void mediaTypeWithoutExtractorFailsTheStageBeforeLoadingTheFile() {
         final DocumentMediaType png = DocumentMediaType.of("image/png");
         when(documents.findById(documentId)).thenReturn(Optional.of(new Document(documentId, knowledgeBaseId,
-                "scan.png", null, DocumentLanguage.ENGLISH, png)));
+                "scan.png", null, DocumentLanguage.ENGLISH, png, DocumentType.GENERAL)));
 
         service.extract(command());
 

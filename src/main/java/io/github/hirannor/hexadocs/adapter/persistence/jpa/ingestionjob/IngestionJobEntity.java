@@ -44,6 +44,10 @@ public class IngestionJobEntity {
             nullable = false)
     private boolean textExtracted;
 
+    @Column(name = "DOCUMENT_CLASSIFIED",
+            nullable = false)
+    private boolean documentClassified;
+
     @Column(name = "CREATED_AT",
             nullable = false)
     private Instant createdAt;
@@ -113,6 +117,14 @@ public class IngestionJobEntity {
 
     public void setTextExtracted(final boolean textExtracted) {
         this.textExtracted = textExtracted;
+    }
+
+    public boolean isDocumentClassified() {
+        return documentClassified;
+    }
+
+    public void setDocumentClassified(final boolean documentClassified) {
+        this.documentClassified = documentClassified;
     }
 
     public Instant createdAt() {

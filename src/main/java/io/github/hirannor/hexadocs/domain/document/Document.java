@@ -15,30 +15,44 @@ public class Document extends AggregateRoot {
 
     private final String name;
 
+    private DocumentType documentType;
+
     public Document(final DocumentId id, final KnowledgeBaseId kbId, final String name,
                     final FileReference fileReference, final DocumentLanguage language,
-                    final DocumentMediaType mediaType) {
+                    final DocumentMediaType mediaType, final DocumentType documentType) {
         this.id = Objects.requireNonNull(id);
         this.knowledgeBaseId = Objects.requireNonNull(kbId);
         this.name = Objects.requireNonNull(name);
         this.fileReference = fileReference;
         this.language = language;
         this.mediaType = Objects.requireNonNull(mediaType);
+        this.documentType = Objects.requireNonNull(documentType);
     }
 
     public static DocumentBuilder empty() {
         return new DocumentBuilder();
     }
 
+    /**
+     * Registers an uploaded document. It starts as {@link DocumentType#GENERAL} until it is classified.
+     */
     public static Document register(final DocumentId documentId, final KnowledgeBaseId kbId, final String name,
                                     final FileReference fileReference, final DocumentLanguage language,
                                     final DocumentMediaType mediaType) {
         final Document document = new DocumentBuilder().id(documentId).kbId(kbId).name(name)
-                .fileReference(fileReference).language(language).mediaType(mediaType).createDocument();
+                .fileReference(fileReference).language(language).mediaType(mediaType)
+                .documentType(DocumentType.GENERAL).createDocument();
 
         document.addEvent(DocumentRegistered.record(document.id, document.knowledgeBaseId, document.name));
 
         return document;
+    }
+
+    /**
+     * Records the document type determined from the document's content.
+     */
+    public void classifyAs(final DocumentType documentType) {
+        this.documentType = Objects.requireNonNull(documentType);
     }
 
     public DocumentId id() {
@@ -63,5 +77,9 @@ public class Document extends AggregateRoot {
 
     public DocumentMediaType mediaType() {
         return mediaType;
+    }
+
+    public DocumentType documentType() {
+        return documentType;
     }
 }

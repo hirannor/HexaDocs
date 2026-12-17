@@ -11,7 +11,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Loads chat prompts from the application classpath.
+ * Loads chat and document classification prompts from the application classpath.
  */
 @Component
 class ClasspathPromptProvider implements PromptProvider {
@@ -63,6 +63,9 @@ class ClasspathPromptProvider implements PromptProvider {
 
         paths.put(PromptType.QUERY_REWRITER_SYSTEM, "prompts/chat/query-rewriter/system.txt");
         paths.put(PromptType.QUERY_REWRITER_USER, "prompts/chat/query-rewriter/user.txt");
+
+        paths.put(PromptType.DOCUMENT_CLASSIFIER_SYSTEM, "prompts/document-classifier/system.txt");
+        paths.put(PromptType.DOCUMENT_CLASSIFIER_USER, "prompts/document-classifier/user.txt");
 
         return Map.copyOf(paths);
     }

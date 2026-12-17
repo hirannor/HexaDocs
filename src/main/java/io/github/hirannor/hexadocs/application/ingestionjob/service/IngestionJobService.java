@@ -98,6 +98,31 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
         log.info("Ingestion job text extraction recorded | jobId={}", jobId.asText());
     }
 
+    /**
+     * Joins the caller's transaction, so document classification commits the document type, this progress and its
+     * {@code DocumentClassified} event together, all decided under this row lock.
+     */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean markDocumentClassified(final IngestionJobId jobId) {
+        final IngestionJob job = ingestionJobs.findByIdForUpdate(jobId)
+                .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
+
+        if (job.isFinished() || job.documentClassified()) {
+            log.info("Ingestion job classification already recorded or job finished | jobId={} | status={}",
+                    jobId.asText(), job.status());
+            return false;
+        }
+
+        job.markDocumentClassified();
+
+        ingestionJobs.save(job);
+
+        log.info("Ingestion job document classification recorded | jobId={}", jobId.asText());
+
+        return true;
+    }
+
     @Override
     public void complete(final IngestionJobId jobId) {
         log.info("Completing ingestion job | jobId={}", jobId.asText());

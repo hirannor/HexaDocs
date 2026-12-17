@@ -51,7 +51,8 @@ Services publish through `MessagePublisher`. Messages go to RabbitMQ (one exchan
   - Delivery is at-least-once, so consumers must stay idempotent.
 - A new ingestion event type **must** be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. Unlisted types (`KnowledgeBaseCreated`, `AnswerGenerated`) are sent directly.
 - Respect the outbox transaction boundaries. Keep OCR, parsing and embedding calls outside database transactions. Write a stage's result and its success event in one short transaction (see `DocumentTextExtractionService`). Publish a `*Failed` event only after that transaction has rolled back.
-Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | …Failed → DocumentVectorIndexed | …Failed → job COMPLETED/FAILED`.
+Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | …Failed → DocumentClassified | …Failed → DocumentVectorIndexed | …Failed → job COMPLETED/FAILED`.
+- Document classification (`DocumentClassificationService`) calls the LLM outside any transaction. In its result transaction it first locks the job (`markDocumentClassified` returns `false` when the job is finished or already classified) and only then writes the document type and publishes `DocumentClassified`, so a late or duplicate result never overwrites a committed one. Invalid or uncertain model output is `GENERAL`. A classifier infrastructure failure fails the job.
 - A new event type's package **must** be added to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
 - Pipeline-stage services catch exceptions and publish a `*Failed` event instead of throwing.
 - After saving an aggregate: `agg.events().forEach(messages::publish); agg.clearEvents();`.
@@ -61,7 +62,7 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
   - `DeadLetteringMessageRecoverer` then logs the message and rejects it, and the broker keeps its headers.
   - The listener fails at startup if `messages.queue` exists without the DLX arguments (see the README for the one-off queue migration). Replay is manual.
 - Stall recovery: `StalledIngestionJobRecoveryService` re-drives the current stage of jobs without activity (`UPDATED_AT`) for longer than `INGESTION_STALL_THRESHOLD`.
-  - It publishes the stage's existing input event through the outbox, in the same transaction as the `RECOVERY_ATTEMPTS` increment.
+  - It publishes the stage's existing input event through the outbox, in the same transaction as the `RECOVERY_ATTEMPTS` increment. Stages: `JOB_START`, `TEXT_EXTRACTION` (re-driven with `IngestionJobStarted`), `DOCUMENT_CLASSIFICATION` (`DocumentTextExtracted`), `VECTOR_INDEXING` (`DocumentClassified`), derived from the job's `textExtracted` and `documentClassified` flags.
   - After `INGESTION_RECOVERY_MAX_ATTEMPTS` it fails the job.
   - Job state changes load with `findByIdForUpdate` (row lock). Recovery claims with `SKIP LOCKED`.
   - Limitation: a healthy stage slower than the threshold is re-driven, which repeats expensive work, and can be failed prematurely.
@@ -79,9 +80,9 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
 
 ## Implemented vs planned
-**Implemented:** PDF, JPEG and PNG upload with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, text extractor selection by media type with a shared OCR component (`OcrEngine`; a PDF and an image extractor are registered), image preprocessing before OCR (EXIF orientation, background normalization, upscaling, deskew; images only, `docs/OCR-PREPROCESSING.md`), ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+**Implemented:** PDF, JPEG and PNG upload with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, text extractor selection by media type with a shared OCR component (`OcrEngine`; a PDF and an image extractor are registered), image preprocessing before OCR (EXIF orientation, background normalization, upscaling, deskew; images only, `docs/OCR-PREPROCESSING.md`), AI document classification after text extraction (`DocumentType` GENERAL / RECEIPT on `Document`, `HEX_DOCUMENTS.DOCUMENT_TYPE`; port `DocumentClassifier`, adapter `SpringAiDocumentClassifier` in `adapter/ai`, `DOCUMENT_CLASSIFIER_*` settings; the type is recorded but not yet used for routing), ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
 
-**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Phase 1 is implemented; Phases 2–6 are not. Phases: 1 multi-format ingestion (done: MIME detection, JPEG/PNG, extractor selection, shared OCR, image preprocessing) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
+**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Phase 1 is implemented; Phase 2 is partly implemented; Phases 3–6 are not. Phases: 1 multi-format ingestion (done: MIME detection, JPEG/PNG, extractor selection, shared OCR, image preprocessing) · 2 AI document classification / `DocumentType` (done: classification and the domain type; not done: processing by document type) · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
 Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
 - Every upload remains a `Document`. Media type selects the extraction strategy, and document type selects the processing strategy.
 - New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
@@ -94,7 +95,7 @@ Don't describe or rely on roadmap capabilities as if they exist. When implementi
 - **Full PDF regression (R01–R07)** from `docs/RAG-EVALUATION.md`, using `samples/hexadocs_rag_test.pdf`: required for any change that can affect ingestion, retrieval or answer generation. That covers:
   - text extraction or OCR, chunking, embeddings or the embedding model
   - the vector store or BM25 schema, search, fusion or retrieval settings
-  - query classification or rewriting, prompts, context building, `ChatService`
+  - query classification or rewriting, document classification, prompts, context building, `ChatService`
   - ingestion event wiring
   It stays mandatory when new document or media types are added. If you're unsure whether a change qualifies, run it.
 - **Targeted verification** for unrelated changes, such as web UI or REST mapping, a table outside the RAG path, documentation or logging: `./mvnw verify` plus a check aimed at the changed behaviour (an endpoint call, a startup log line, or read-only SQL).
