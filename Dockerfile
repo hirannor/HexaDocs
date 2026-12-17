@@ -13,9 +13,12 @@ RUN mvn -B clean package -DskipTests
 
 
 # ===== RUNTIME STAGE =====
-FROM eclipse-temurin:25-jre-noble
+# Ubuntu 26.04: Tess4J loads the system Tesseract and Leptonica on Linux and needs Tesseract 5.5 and a recent
+# Leptonica (lept4j registers every Leptonica function at once). Noble's Leptonica 1.82 lacks some of them, which
+# made every OCR call fail with an UnsatisfiedLinkError.
+FROM eclipse-temurin:25-jre-resolute
 
-# Install Tesseract OCR and native libraries
+# Install Tesseract OCR and native libraries (the -dev packages provide the unversioned .so names JNA loads)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \

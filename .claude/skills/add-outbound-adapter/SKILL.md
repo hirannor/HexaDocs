@@ -5,7 +5,7 @@ description: Add a new outbound port and its adapter in HexaDocs (e.g. a new tex
 
 # Add an outbound port + adapter
 
-Reference implementations: `adapter/classification/` (smallest) and `adapter/extraction/pdf/` (with properties and a bean).
+Reference implementations: `adapter/classification/` (smallest) and `adapter/ocr/tesseract/` (with properties and a bean, implementing a shared `infrastructure` interface).
 
 These steps are the current default. If one doesn't fit, deviate deliberately and say why. Keep the dependency direction and the port boundaries.
 
@@ -25,7 +25,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Document new env vars in `.env.example` and the README configuration section.
    - Pass them through `docker-compose.yaml` `app.environment` only if a container-specific value is needed.
    - Ask before changing runtime configuration if the user hasn't requested it.
-6. **Several implementations of one port** (e.g. extractors by media type, ROADMAP Phase 1): introduce a selecting strategy in the application layer or a composite adapter. Leave existing behaviour (`HybridPdfTextExtractor` for PDF) unchanged.
+6. **Several implementations of one port:** introduce a selecting strategy in the application layer or a composite adapter. Text extractors already have one: a new `TextExtractor` declares its media types in `mediaTypes()`, and `TextExtractorSelection` picks it up. OCR goes through `OcrEngine`. Leave existing behaviour (`HybridPdfTextExtractor` for PDF) unchanged.
 7. **Verify.**
    - `./mvnw verify` must pass.
    - Start the app and check the bean is active (startup log).

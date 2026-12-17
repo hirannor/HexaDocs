@@ -24,6 +24,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +57,7 @@ class DocumentTextExtractionServiceTest {
     void setUp() {
         storage = mock(DocumentStorage.class);
         extractor = mock(TextExtractor.class);
+        when(extractor.mediaTypes()).thenReturn(Set.of(DocumentMediaType.PDF));
         messages = mock(MessagePublisher.class);
         documentTextStorage = mock(DocumentTextStorage.class);
         progress = mock(IngestionJobProgressRecording.class);
@@ -67,8 +69,24 @@ class DocumentTextExtractionServiceTest {
                 null, DocumentLanguage.ENGLISH, DocumentMediaType.PDF)));
         when(storage.loadById(documentId, DocumentMediaType.PDF)).thenReturn(Optional.of(new byte[]{1, 2, 3}));
 
-        service = new DocumentTextExtractionService(documents, storage, extractor, messages, documentTextStorage, progress,
-                transactionManager);
+        service = new DocumentTextExtractionService(documents, storage, new TextExtractorSelection(List.of(extractor)),
+                messages, documentTextStorage, progress, transactionManager);
+    }
+
+    @Test
+    void mediaTypeWithoutExtractorFailsTheStageBeforeLoadingTheFile() {
+        final DocumentMediaType png = DocumentMediaType.of("image/png");
+        when(documents.findById(documentId)).thenReturn(Optional.of(new Document(documentId, knowledgeBaseId,
+                "scan.png", null, DocumentLanguage.ENGLISH, png)));
+
+        service.extract(command());
+
+        final ArgumentCaptor<DocumentTextExtractionFailed> failed =
+                ArgumentCaptor.forClass(DocumentTextExtractionFailed.class);
+        verify(messages).publish(failed.capture());
+        assertEquals("No text extractor registered for media type: image/png", failed.getValue().error());
+        verify(extractor, never()).extract(any());
+        verifyNoInteractions(storage, transactionManager, documentTextStorage, progress);
     }
 
     @Test

@@ -139,6 +139,8 @@ adapter:
   file: local-file-system-storage
   chunking: nlp
   extraction: hybrid-pdf-text-extractor
+  # Shared OCR engine used by the text extractors (the PDF extractor's per-page fallback).
+  ocr: tesseract
 
 # Media types accepted on upload, detected from the file content (comma-separated).
 document:

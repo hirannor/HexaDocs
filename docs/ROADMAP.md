@@ -46,10 +46,10 @@ additional file formats.
 
 - [x] Content-based MIME type detection.
 - [ ] JPEG and PNG image upload support.
-- [ ] Media-type-based text extraction strategies.
-- [ ] Shared OCR processing infrastructure.
+- [x] Media-type-based text extraction strategies.
+- [x] Shared OCR processing infrastructure.
 - [ ] Image preprocessing and OCR optimization.
-- [ ] Preserve existing PDF extraction behavior.
+- [x] Preserve existing PDF extraction behavior.
 
 ### Phase 2 – Intelligent Document Classification
 
