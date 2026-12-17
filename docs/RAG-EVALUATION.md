@@ -4,7 +4,7 @@ This guide provides a reproducible manual evaluation of the HexaDocs document in
 
 ## 📄 Test document
 
-Download or open the [Aurora-7 Technical Manual (PDF)](hexadocs_rag_test.pdf).
+Download or open the [Aurora-7 Technical Manual (PDF)](../samples/hexadocs_rag_test.pdf).
 
 The manual is synthetic test material, not documentation for a real product. It contains four pages with deliberately distributed facts, numerical values, troubleshooting instructions and operational restrictions.
 
@@ -20,8 +20,9 @@ Suggested repository layout:
 ```text
 HexaDocs/
 ├── README.md
-└── docs/
-    ├── RAG-EVALUATION.md
+├── docs/
+│   └── RAG-EVALUATION.md
+└── samples/
     └── hexadocs_rag_test.pdf
 ```
 

@@ -14,5 +14,5 @@ These are recommendations, not existing patterns. Revisit them once real tests s
   - `ReciprocalRankFusion`, `RuleBasedQueryClassifier`, `SpringAiQueryRewriter` sanitization (mock `ChatClient` or test through the port)
   - `NlpTextChunker` and `DefaultContextBuilder`
 - Ask before adding `@SpringBootTest` or Testcontainers. A full context needs Postgres/ParadeDB, RabbitMQ, Ollama and Tesseract.
-- Test fixtures for document ingestion: reuse `docs/hexadocs_rag_test.pdf` for PDF. Add small, synthetic, non-personal samples for new media or document types (for example JPEG/PNG receipts).
+- Test fixtures for document ingestion: reuse `samples/hexadocs_rag_test.pdf` for PDF. Add small, synthetic, non-personal samples for new media or document types (for example JPEG/PNG receipts).
 - Run with `./mvnw verify`.

@@ -22,8 +22,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Extracts the text of a JPEG or PNG image with the shared OCR engine. An image is one page, extracted with
- * {@link ExtractionMethod#OCR}.
+ * Extracts the text of a JPEG or PNG image with the shared OCR engine. The decoded image is preprocessed for OCR
+ * first ({@link ImagePreprocessor}). An image is one page, extracted with {@link ExtractionMethod#OCR}.
  */
 @Component
 public class OcrImageTextExtractor implements TextExtractor {
@@ -33,9 +33,11 @@ public class OcrImageTextExtractor implements TextExtractor {
     private static final long MAX_PIXELS = 50_000_000L;
 
     private final OcrEngine ocr;
+    private final ImagePreprocessor preprocessor;
 
-    public OcrImageTextExtractor(final OcrEngine ocr) {
+    OcrImageTextExtractor(final OcrEngine ocr, final ImagePreprocessor preprocessor) {
         this.ocr = ocr;
+        this.preprocessor = preprocessor;
     }
 
     @Override
@@ -50,12 +52,14 @@ public class OcrImageTextExtractor implements TextExtractor {
         }
 
         final BufferedImage image = decode(file);
+        BufferedImage prepared = image;
 
         try {
-            final String text = clean(ocr.recognize(image));
+            prepared = preprocessor.preprocess(file, image);
+            final String text = clean(ocr.recognize(prepared));
 
-            LOGGER.debug("Image OCR completed | width={} | height={} | characters={}", image.getWidth(),
-                    image.getHeight(), text.length());
+            LOGGER.debug("Image OCR completed | width={} | height={} | ocrWidth={} | ocrHeight={} | characters={}",
+                    image.getWidth(), image.getHeight(), prepared.getWidth(), prepared.getHeight(), text.length());
 
             if (text.isBlank()) {
                 throw new IllegalStateException("No text could be recognized in the image");
@@ -63,6 +67,7 @@ public class OcrImageTextExtractor implements TextExtractor {
 
             return List.of(new ExtractedPage(1, text, ExtractionMethod.OCR));
         } finally {
+            prepared.flush();
             image.flush();
         }
     }

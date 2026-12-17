@@ -23,9 +23,10 @@ paths:
 - `SpringAiQueryRewriter` must fall back to the original question on any suspicious output. Extend `sanitize` rather than trusting raw LLM text.
 - Some constants define behaviour: `NlpTextChunker` (250/40 tokens), `HybridPdfTextExtractor` (50 alphanumeric characters, 2% replacement ratio, 300 DPI), `DefaultContextBuilder` (8,000 characters) and `DocumentVectorIndexingService` (batch size 20). Changing them affects retrieval quality. Re-index and run the full R01–R07 regression in `docs/RAG-EVALUATION.md` afterwards. Changes in these adapters and prompts are on the ingestion, retrieval or answer path, so they meet the full-regression criterion in `CLAUDE.md` → Verification.
 - Text extraction by media type:
-  - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. Only `HybridPdfTextExtractor` (`application/pdf`) exists today.
+  - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. `HybridPdfTextExtractor` (`application/pdf`) and `OcrImageTextExtractor` (`image/jpeg`, `image/png`) exist today.
   - OCR goes through `infrastructure/ocr/OcrEngine`, implemented once in `adapter/ocr/tesseract/` (Tesseract setup, thread-safe calls). Extractors never configure Tesseract themselves.
+  - Image preprocessing (`ImagePreprocessor` in `adapter/extraction/image/`, `IMAGE_PREPROCESSING_*`) runs on the image path only. Its steps and defaults were chosen by measurement (`docs/OCR-PREPROCESSING.md`). Rerun `OcrPreprocessingEvaluationTest` (opt-in) when changing them, and keep it off the PDF path.
 - Planned (ROADMAP Phase 1–2):
-  - Image and other media types get new `TextExtractor` implementations that declare their media types and use `OcrEngine`.
+  - Other media types get new `TextExtractor` implementations that declare their media types and use `OcrEngine`.
   - `HybridPdfTextExtractor` behaviour must not change.
   - An AI document classifier is a new port and adapter. `QueryClassifier` and `RuleBasedQueryClassifier` are the precedent for the shape.

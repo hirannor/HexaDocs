@@ -79,9 +79,9 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
 
 ## Implemented vs planned
-**Implemented:** PDF upload (PDF only) with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, text extractor selection by media type with a shared OCR component (`OcrEngine`; only a PDF extractor is registered), ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+**Implemented:** PDF, JPEG and PNG upload with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, text extractor selection by media type with a shared OCR component (`OcrEngine`; a PDF and an image extractor are registered), image preprocessing before OCR (EXIF orientation, background normalization, upscaling, deskew; images only, `docs/OCR-PREPROCESSING.md`), ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
 
-**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Only Phase 1's content-based media type detection, media-type-based extractor selection and shared OCR are implemented. Phases: 1 multi-format ingestion (MIME detection, extractor selection and shared OCR done; JPEG/PNG, image preprocessing open) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
+**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Phase 1 is implemented; Phases 2–6 are not. Phases: 1 multi-format ingestion (done: MIME detection, JPEG/PNG, extractor selection, shared OCR, image preprocessing) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
 Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
 - Every upload remains a `Document`. Media type selects the extraction strategy, and document type selects the processing strategy.
 - New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
@@ -91,7 +91,7 @@ Don't describe or rely on roadmap capabilities as if they exist. When implementi
 
 ## Verification
 - `./mvnw verify` must pass.
-- **Full PDF regression (R01–R07)** from `docs/RAG-EVALUATION.md`, using `docs/hexadocs_rag_test.pdf`: required for any change that can affect ingestion, retrieval or answer generation. That covers:
+- **Full PDF regression (R01–R07)** from `docs/RAG-EVALUATION.md`, using `samples/hexadocs_rag_test.pdf`: required for any change that can affect ingestion, retrieval or answer generation. That covers:
   - text extraction or OCR, chunking, embeddings or the embedding model
   - the vector store or BM25 schema, search, fusion or retrieval settings
   - query classification or rewriting, prompts, context building, `ChatService`

@@ -24,7 +24,8 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 
 ### 📄 Document Ingestion
 
-- PDF, JPEG and PNG document upload and processing (an image is one OCR page; image preprocessing is not implemented yet)
+- PDF, JPEG and PNG document upload and processing (an image is one OCR page)
+- Image preprocessing before OCR: EXIF orientation, background normalization against shadows, upscaling of small text and deskewing
 - Content-based media type detection: the type is detected from the file signature (Apache Tika), not from the client `Content-Type` or the file name
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
@@ -147,6 +148,7 @@ flowchart TB
         RETRIEVAL[Vector / Hybrid Retrieval]
         NLP[NLP Chunking]
         PDF[PDF Extraction]
+        IMAGE[Image Extraction and Preprocessing]
         TESS[Tesseract OCR Engine]
         FILE[File Storage]
         MSG[RabbitMQ Message Publisher]
@@ -173,6 +175,7 @@ flowchart TB
     PORTS --- RETRIEVAL
     PORTS --- NLP
     PORTS --- PDF
+    PORTS --- IMAGE
     PORTS --- FILE
     PORTS --- DB
     PORTS --- CLASSIFICATION
@@ -187,6 +190,7 @@ flowchart TB
     NLP --> ICU[ICU4J / JTokkit]
     PDF --> PDFBOX[Apache PDFBox]
     PDF -->|page OCR fallback| OCR_API
+    IMAGE -->|preprocessed image| OCR_API
     OCR_API --- TESS
     TESS --> OCR[Tesseract OCR]
     FILE --> FS[(File System)]
@@ -767,6 +771,30 @@ HexaDocs uses Tesseract OCR as a fallback mechanism for PDF pages when embedded 
 
 OCR is one shared component: the `OcrEngine` interface (`infrastructure/ocr`) is implemented by the Tesseract adapter (`adapter.ocr: tesseract`), which owns the Tesseract configuration and serializes calls to its single instance. Text extractors use the interface rather than configuring Tesseract themselves. The extraction stage selects the extractor by the document's recorded media type. A media type with no registered extractor fails the stage, and the job ends `FAILED` with `No text extractor registered for media type: …`. The registered extractors and their media types are logged at startup (`Text extractor registered | …`).
 
+### Image preprocessing
+
+Before OCR, a JPEG or PNG image is prepared by the image extraction adapter. PDF pages are not preprocessed, so PDF extraction is unchanged. The steps run in this order, and each can be switched off:
+
+1. **Orientation:** the JPEG EXIF orientation is applied, so a photo taken sideways is recognized upright. Java's image decoder ignores it otherwise.
+2. **Grayscale.**
+3. **Background normalization:** the paper brightness is estimated per block and divided out, which flattens shadows, gradients and tinted paper. Thresholding is left to Tesseract.
+4. **Upscaling:** the median height of the text components is estimated, and small text is upscaled (bicubic) to the target height, bounded by a maximum factor and a maximum pixel count.
+5. **Deskewing:** the skew of the text lines is detected with a projection profile and corrected when it is at least 0.3°.
+
+The steps and defaults were chosen by measuring OCR quality on synthetic degraded images. Contrast stretching, adaptive (Sauvola) binarization, sharpening and other page segmentation modes were measured too and rejected. The method, the results and the opt-in evaluation test are described in [OCR Preprocessing](docs/OCR-PREPROCESSING.md). Preprocessing a 12-megapixel photo takes about a second; the time and the effective resolution are logged at `DEBUG` (`Image preprocessed | …`).
+
+| Variable | Default | Description |
+|---|---|---|
+| `IMAGE_PREPROCESSING_ENABLED` | `true` | Runs the preprocessing at all. `false` recognizes the decoded image as is |
+| `IMAGE_PREPROCESSING_ORIENTATION` | `true` | Applies the JPEG EXIF orientation |
+| `IMAGE_PREPROCESSING_BACKGROUND_NORMALIZATION` | `true` | Flattens shadows and uneven lighting |
+| `IMAGE_PREPROCESSING_TARGET_TEXT_HEIGHT` | `24` | Median text height in pixels that small text is upscaled to. `0` disables upscaling |
+| `IMAGE_PREPROCESSING_MAX_SCALE` | `4.0` | Largest upscaling factor |
+| `IMAGE_PREPROCESSING_MAX_PIXELS` | `30000000` | Largest pixel count of an upscaled image |
+| `IMAGE_PREPROCESSING_DESKEW_MAX_ANGLE` | `15` | Largest skew in degrees that is detected and corrected (at most 45). `0` disables deskewing |
+
+Tesseract's own settings (language, page segmentation mode 1 with orientation detection, LSTM engine) are shared with the PDF OCR fallback and unchanged; page segmentation mode 1 already turns images rotated by 90° or 180° upright.
+
 ### Native Installation
 
 When running the application directly on the host machine, Tesseract must be installed locally.
@@ -829,7 +857,7 @@ conversational reasoning, document-wide analysis,
 hallucination prevention, and inference performance.
 
 - [RAG Evaluation Guide](docs/RAG-EVALUATION.md)
-- [Sample Test Document](docs/hexadocs_rag_test.pdf)
+- [Sample Test Document](samples/hexadocs_rag_test.pdf)
 
 ---
 
@@ -891,7 +919,7 @@ Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` exte
 
 ## ⚠️ Limitations
 
-- Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page without preprocessing, so low-resolution, skewed or poorly lit photos may be recognized badly, and an image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
+- Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.
@@ -914,7 +942,6 @@ acting on information contained within documents.
 
 Future development focuses on:
 
-- Multi-format document ingestion, including images.
 - Automatic document classification and specialized processing.
 - Structured information extraction from receipts and invoices.
 - Financial analytics and reporting.
