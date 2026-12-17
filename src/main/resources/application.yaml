@@ -154,6 +154,18 @@ storage:
     interval: ${DOCUMENT_STORAGE_SWEEP_INTERVAL:PT1H}
     grace-period: ${DOCUMENT_STORAGE_SWEEP_GRACE_PERIOD:PT1H}
 
+# Preprocessing of JPEG and PNG images before OCR (not applied to PDF pages). See docs/OCR-PREPROCESSING.md.
+image-preprocessing:
+  enabled: ${IMAGE_PREPROCESSING_ENABLED:true}
+  orientation: ${IMAGE_PREPROCESSING_ORIENTATION:true}
+  background-normalization: ${IMAGE_PREPROCESSING_BACKGROUND_NORMALIZATION:true}
+  # Median text height in pixels that small text is upscaled to (0 disables upscaling).
+  target-text-height: ${IMAGE_PREPROCESSING_TARGET_TEXT_HEIGHT:24}
+  max-scale: ${IMAGE_PREPROCESSING_MAX_SCALE:4.0}
+  max-pixels: ${IMAGE_PREPROCESSING_MAX_PIXELS:30000000}
+  # Largest skew in degrees that is corrected (0 disables deskewing).
+  deskew-max-angle: ${IMAGE_PREPROCESSING_DESKEW_MAX_ANGLE:15}
+
 tesseract:
   datapath: ${TESSDATA_PREFIX:${user.home}/tessdata}
   language: ${TESSERACT_LANGUAGE:eng+hun}

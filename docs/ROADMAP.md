@@ -48,7 +48,7 @@ additional file formats.
 - [x] JPEG and PNG image upload support.
 - [x] Media-type-based text extraction strategies.
 - [x] Shared OCR processing infrastructure.
-- [ ] Image preprocessing and OCR optimization.
+- [x] Image preprocessing and OCR optimization.
 - [x] Preserve existing PDF extraction behavior.
 
 ### Phase 2 – Intelligent Document Classification

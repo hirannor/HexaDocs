@@ -38,7 +38,7 @@ import static org.mockito.Mockito.when;
  */
 class HybridPdfTextExtractorTest {
 
-    private static final Path SAMPLE_PDF = Path.of("docs", "hexadocs_rag_test.pdf");
+    private static final Path SAMPLE_PDF = Path.of("samples", "hexadocs_rag_test.pdf");
     private static final String SNAPSHOT = "hexadocs_rag_test.expected.txt";
 
     private static final String LONG_NATIVE_TEXT =

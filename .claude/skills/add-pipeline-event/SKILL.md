@@ -44,7 +44,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - The existing PDF → extract → chunk → index path must keep working unchanged.
 8. **Verify.**
    - `./mvnw verify`.
-   - A stage inside the ingestion chain always meets the full-regression criterion, because job completion depends on it. Start the stack and upload `docs/hexadocs_rag_test.pdf`. The job in `HEX_INGESTION_JOBS` must reach `COMPLETED`. Then run R01–R07 from `docs/RAG-EVALUATION.md`.
+   - A stage inside the ingestion chain always meets the full-regression criterion, because job completion depends on it. Start the stack and upload `samples/hexadocs_rag_test.pdf`. The job in `HEX_INGESTION_JOBS` must reach `COMPLETED`. Then run R01–R07 from `docs/RAG-EVALUATION.md`.
    - Exercise the failure path once, for example with an invalid input. The job must reach `FAILED` with a meaningful `ERROR`.
    - For a new document or media type, also upload representative samples of that type and confirm COMPLETED, or FAILED with a meaningful `ERROR`.
    - Inspect state with read-only SQL (IntelliJ database tools). Don't read `logs/` or `storage/`.

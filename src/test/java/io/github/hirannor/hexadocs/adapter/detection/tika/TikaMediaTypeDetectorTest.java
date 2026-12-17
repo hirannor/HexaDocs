@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TikaMediaTypeDetectorTest {
-    private static final Path SAMPLE_PDF = Path.of("docs", "hexadocs_rag_test.pdf");
+    private static final Path SAMPLE_PDF = Path.of("samples", "hexadocs_rag_test.pdf");
 
     private final TikaMediaTypeDetector detector = new TikaMediaTypeDetector();
 

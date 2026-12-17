@@ -28,7 +28,21 @@ class OcrImageTextExtractorTest {
     @BeforeEach
     void setUp() {
         ocr = new OcrEngineStub();
-        extractor = new OcrImageTextExtractor(ocr.engine);
+        extractor = new OcrImageTextExtractor(ocr.engine, new ImagePreprocessor(
+                new ImagePreprocessingProperties(false, true, true, 24, 4.0, 30_000_000L, 15)));
+    }
+
+    @Test
+    void recognizesThePreprocessedImage() {
+        ocr.returns("Hello");
+        final OcrImageTextExtractor preprocessing = new OcrImageTextExtractor(ocr.engine, new ImagePreprocessor(
+                new ImagePreprocessingProperties(true, true, true, 24, 4.0, 30_000_000L, 15)));
+        final BufferedImage stored = TestImages.paragraph(24);
+
+        preprocessing.extract(TestImages.withExifOrientation(TestImages.jpeg(stored, 0.9f), 6, false));
+
+        assertThat(ocr.lastImage.getType()).isEqualTo(BufferedImage.TYPE_BYTE_GRAY);
+        assertThat(ocr.lastImage.getHeight()).isGreaterThan(ocr.lastImage.getWidth());
     }
 
     @Test
