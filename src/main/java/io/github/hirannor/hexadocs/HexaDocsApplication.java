@@ -5,6 +5,7 @@ import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfiguration;
 import io.github.hirannor.hexadocs.adapter.classification.RuleBasedQueryClassifierConfiguration;
 import io.github.hirannor.hexadocs.adapter.chunking.nlp.NlpTextChunkerConfiguration;
 import io.github.hirannor.hexadocs.adapter.detection.tika.TikaMediaTypeDetectionConfiguration;
+import io.github.hirannor.hexadocs.adapter.extraction.image.ImageTextExtractionConfiguration;
 import io.github.hirannor.hexadocs.adapter.extraction.pdf.HybridPdfTextExtractionConfiguration;
 import io.github.hirannor.hexadocs.adapter.file.localfilesystem.LocalFileSystemDocumentStorageConfiguration;
 import io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit.RabbitMqMessagingConfiguration;
@@ -29,6 +30,7 @@ import org.springframework.context.annotation.Import;
         RabbitMqMessagingConfiguration.class,
         TikaMediaTypeDetectionConfiguration.class,
         HybridPdfTextExtractionConfiguration.class,
+        ImageTextExtractionConfiguration.class,
         TesseractOcrConfiguration.class,
         NlpTextChunkerConfiguration.class,
         LocalFileSystemDocumentStorageConfiguration.class,

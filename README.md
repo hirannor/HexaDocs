@@ -24,11 +24,11 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 
 ### 📄 Document Ingestion
 
-- PDF document upload and processing
+- PDF, JPEG and PNG document upload and processing (an image is one OCR page; image preprocessing is not implemented yet)
 - Content-based media type detection: the type is detected from the file signature (Apache Tika), not from the client `Content-Type` or the file name
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
-- Text extractor selected by the document's recorded media type (currently one extractor, for `application/pdf`), with OCR provided by one shared component
+- Text extractor selected by the document's recorded media type (a PDF extractor for `application/pdf` and an image extractor for `image/jpeg` and `image/png`), with OCR provided by one shared component
 - NLP-based semantic chunking
 - Token-aware chunk sizing and overlap
 - Asynchronous document processing
@@ -306,7 +306,7 @@ OpenAI requires internet access, an [API key](https://platform.openai.com/api-ke
 ### Document Ingestion
 
 ```text
-PDF Upload                    ── detects the media type from the content (rejects unsupported files with 415),
+Document Upload                  ── detects the media type from the content (rejects unsupported files with 415),
                                  commits document + DocumentRegistered (outbox)
     ⇣
 Ingestion Job Start           ── commits job + IngestionJobStarted (outbox)
@@ -531,7 +531,7 @@ The media type of an upload is detected from its content (file signature) and re
 
 | Variable | Default | Description |
 |---|---|---|
-| `DOCUMENT_SUPPORTED_MEDIA_TYPES` | `application/pdf` | Comma-separated media types accepted on upload. Only PDF is processed so far |
+| `DOCUMENT_SUPPORTED_MEDIA_TYPES` | `application/pdf,image/jpeg,image/png` | Comma-separated media types accepted on upload. GIF, TIFF, WebP and other types are rejected with HTTP 415 |
 
 ### Upload cleanup and orphan sweep
 
@@ -763,7 +763,7 @@ A job can stall when its next event is dead-lettered or lost. Every job state ch
 
 ## 🧪 OCR — Tesseract Setup
 
-HexaDocs uses Tesseract OCR as a fallback mechanism for PDF pages when embedded text layers are missing or corrupted.
+HexaDocs uses Tesseract OCR as a fallback mechanism for PDF pages when embedded text layers are missing or corrupted, and as the only text source for JPEG and PNG images (`adapter.image-extraction: ocr-image-text-extractor`, one page per image, extraction method `OCR`; transparency is flattened onto white before recognition).
 
 OCR is one shared component: the `OcrEngine` interface (`infrastructure/ocr`) is implemented by the Tesseract adapter (`adapter.ocr: tesseract`), which owns the Tesseract configuration and serializes calls to its single instance. Text extractors use the interface rather than configuring Tesseract themselves. The extraction stage selects the extractor by the document's recorded media type. A media type with no registered extractor fails the stage, and the job ends `FAILED` with `No text extractor registered for media type: …`. The registered extractors and their media types are logged at startup (`Text extractor registered | …`).
 
@@ -837,7 +837,7 @@ hallucination prevention, and inference performance.
 
 1. Open http://localhost:8080
 2. Create a Knowledge Base.
-3. Upload one or more PDF documents.
+3. Upload one or more PDF, JPEG or PNG documents.
 4. Wait for the ingestion pipeline to complete.
 5. Create a conversation.
 6. Ask questions about your documents.
@@ -891,7 +891,7 @@ Hybrid retrieval requires a PostgreSQL instance with ParadeDB's `pg_search` exte
 
 ## ⚠️ Limitations
 
-- Document ingestion currently focuses on PDF files.
+- Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page without preprocessing, so low-resolution, skewed or poorly lit photos may be recognized badly, and an image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.

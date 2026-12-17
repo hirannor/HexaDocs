@@ -24,6 +24,19 @@ class LocalFileSystemDocumentStorageTest {
     }
 
     @Test
+    void storesAndLoadsImagesByMediaType() {
+        final DocumentId jpeg = DocumentId.generate();
+        final DocumentId png = DocumentId.generate();
+
+        storage().store(jpeg, DocumentFile.of("photo", DocumentMediaType.JPEG, new byte[]{1, 2}));
+        storage().store(png, DocumentFile.of("scan", DocumentMediaType.PNG, new byte[]{3}));
+
+        assertThat(storage().loadById(jpeg, DocumentMediaType.JPEG)).contains(new byte[]{1, 2});
+        assertThat(storage().loadById(png, DocumentMediaType.PNG)).contains(new byte[]{3});
+        assertThat(root.resolve(jpeg.asText()).resolve("photo.jpg")).exists();
+    }
+
+    @Test
     void deleteIsSafeWhenNothingWasStored() {
         assertThatCode(() -> storage().delete(DocumentId.generate())).doesNotThrowAnyException();
     }
@@ -79,7 +92,7 @@ class LocalFileSystemDocumentStorageTest {
         final var storage = storage();
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> storage
-                        .store(id, DocumentFile.of("a", DocumentMediaType.of("image/png"), new byte[]{1})))
+                        .store(id, DocumentFile.of("a", DocumentMediaType.of("image/gif"), new byte[]{1})))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(storage.exists(id)).isFalse();

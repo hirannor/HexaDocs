@@ -43,14 +43,14 @@
     </form>
   </main>
   <aside class="documents" id="documents" aria-label="Documents">
-    <h2>Documents</h2><p class="muted" id="documentContext">Select a knowledge base to upload PDFs.</p>
+    <h2>Documents</h2><p class="muted" id="documentContext">Select a knowledge base to upload documents.</p>
     <form id="uploadForm" data-max-bytes="0">
       <fieldset id="uploadFields" disabled>
-        <label class="dropzone" id="dropzone" for="file"><span aria-hidden="true" class="upload-icon">↑</span><strong>Choose a PDF</strong><span>or drag and drop here</span><input id="file" type="file" accept=".pdf,application/pdf" required></label>
+        <label class="dropzone" id="dropzone" for="file"><span aria-hidden="true" class="upload-icon">↑</span><strong>Choose a PDF, JPEG or PNG</strong><span>or drag and drop here</span><input id="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></label>
         <p id="fileName" class="muted file-name">No file selected</p>
         <p id="fileError" class="error" role="status"></p><label for="docName">Document name (optional)</label><input id="docName" placeholder="Defaults to file name">
         <label for="language">Document language</label><select id="language" required><option th:each="lang : ${languages}" th:text="${lang.displayValue}" th:value="${lang.name()}"></option></select>
-        <button class="primary wide" id="upload" disabled><span class="spinner" id="uploadSpinner" aria-hidden="true" hidden></span><span id="uploadLabel">Upload PDF</span></button>
+        <button class="primary wide" id="upload" disabled><span class="spinner" id="uploadSpinner" aria-hidden="true" hidden></span><span id="uploadLabel">Upload document</span></button>
         <div class="progress indeterminate" id="uploadProgress" role="progressbar" aria-label="Uploading document" hidden><span></span></div>
       </fieldset>
     </form>
