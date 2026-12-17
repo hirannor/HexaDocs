@@ -6,7 +6,7 @@ description: Add or extend an event-driven pipeline stage in HexaDocs (ingestion
 # Add an event-driven pipeline stage
 
 Current chain (`application/ingestionpipeline/IngestionPipelineEventHandler.java`):
-`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentClassified | DocumentClassificationFailed → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
+`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentClassified | DocumentClassificationFailed → DocumentProcessing (strategy by DocumentType) | DocumentProcessingFailed → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
 
 Document classification (`DocumentClassificationService`) is the most recent stage added this way and the reference for a stage with an LLM call and its own progress flag (`IngestionJob.documentClassified`, `IngestionStage.DOCUMENT_CLASSIFICATION`).
 
@@ -45,6 +45,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - **Duration:** a stage that can run longer than `INGESTION_STALL_THRESHOLD`, including its time waiting in the queue, gets re-driven while healthy. That repeats the expensive work, and after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives the job is failed prematurely. Document the expected duration, and raise the threshold if needed.
 7. **Branching by type** (ROADMAP: media type → extraction, document type → processing):
    - Branch inside the handler or stage on a domain value.
+   - Document type already branches this way: `DocumentProcessingService` selects one `DocumentProcessingStrategy` per `DocumentType` (startup fails if a type has none or two). Type-specific processing goes into that type's strategy (for receipts, `ReceiptDocumentProcessingStrategy`), not into `IngestionPipelineEventHandler`.
    - The existing PDF → extract → chunk → index path must keep working unchanged.
 8. **Verify.**
    - `./mvnw verify`.
