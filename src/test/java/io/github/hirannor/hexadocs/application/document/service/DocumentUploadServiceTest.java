@@ -1,11 +1,15 @@
 package io.github.hirannor.hexadocs.application.document.service;
 
+import io.github.hirannor.hexadocs.application.document.port.detection.MediaTypeDetector;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentFile;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.StoredDocument;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.DocumentLanguage;
+import io.github.hirannor.hexadocs.domain.document.Document;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
 import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
+import io.github.hirannor.hexadocs.domain.document.UnsupportedDocumentMediaType;
 import io.github.hirannor.hexadocs.domain.document.UploadDocument;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBase;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
@@ -27,6 +31,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,6 +47,7 @@ class DocumentUploadServiceTest {
     private KnowledgeBaseRepository knowledgeBases;
     private DocumentStorage storage;
     private MessagePublisher messages;
+    private MediaTypeDetector detector;
 
     @BeforeEach
     void setUp() {
@@ -49,6 +55,8 @@ class DocumentUploadServiceTest {
         knowledgeBases = mock(KnowledgeBaseRepository.class);
         storage = mock(DocumentStorage.class);
         messages = mock(MessagePublisher.class);
+        detector = mock(MediaTypeDetector.class);
+        when(detector.detect(any())).thenReturn(DocumentMediaType.PDF);
         when(knowledgeBases.findById(any())).thenReturn(Optional.of(mock(KnowledgeBase.class)));
         TransactionSynchronizationManager.initSynchronization();
     }
@@ -59,7 +67,8 @@ class DocumentUploadServiceTest {
     }
 
     private DocumentUploadService service(final DocumentStorage documentStorage) {
-        return new DocumentUploadService(metadata, knowledgeBases, documentStorage, messages);
+        return new DocumentUploadService(metadata, knowledgeBases, documentStorage, messages, detector,
+                new DocumentMediaTypePolicy("application/pdf"));
     }
 
     private UploadDocument command() {
@@ -76,6 +85,41 @@ class DocumentUploadServiceTest {
 
         assertThatThrownBy(() -> service(storage).upload(command(), new byte[]{1}))
                 .isInstanceOf(KnowledgeBaseNotFound.class);
+
+        verifyNoInteractions(metadata, storage, messages);
+    }
+
+    @Test
+    void mediaTypeIsDetectedFromContentNotFromTheClientContentType() {
+        final UploadDocument mislabelled = UploadDocument.issue(knowledgeBaseId, "photo.png", "image/png",
+                DocumentLanguage.ENGLISH);
+
+        service(storage).upload(mislabelled, new byte[]{1});
+
+        final var document = forClass(Document.class);
+        verify(metadata).save(document.capture());
+        assertThat(document.getValue().mediaType()).isEqualTo(DocumentMediaType.PDF);
+        final var file = forClass(DocumentFile.class);
+        verify(storage).store(any(DocumentId.class), file.capture());
+        assertThat(file.getValue().mediaType()).isEqualTo(DocumentMediaType.PDF);
+    }
+
+    @Test
+    void contentOfAnUnsupportedTypeIsRejectedBeforeAnythingIsCreated() {
+        when(detector.detect(any())).thenReturn(DocumentMediaType.of("image/png"));
+
+        assertThatThrownBy(() -> service(storage).upload(command(), new byte[]{1}))
+                .isInstanceOf(UnsupportedDocumentMediaType.class).hasMessageContaining("image/png");
+
+        verifyNoInteractions(metadata, storage, messages);
+    }
+
+    @Test
+    void undetectableContentIsRejectedBeforeAnythingIsCreated() {
+        when(detector.detect(any())).thenThrow(new UnsupportedDocumentMediaType("could not be determined"));
+
+        assertThatThrownBy(() -> service(storage).upload(command(), new byte[]{1}))
+                .isInstanceOf(UnsupportedDocumentMediaType.class);
 
         verifyNoInteractions(metadata, storage, messages);
     }
@@ -142,7 +186,7 @@ class DocumentUploadServiceTest {
                 }
             }
 
-            public Optional<byte[]> loadById(final DocumentId id) {
+            public Optional<byte[]> loadById(final DocumentId id, final DocumentMediaType mediaType) {
                 return Optional.empty();
             }
 

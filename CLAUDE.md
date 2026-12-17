@@ -66,6 +66,7 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 
 ## Java conventions (current style)
 - `final` on parameters, locals and fields. Constructor injection only.
+- Assign instance fields in the constructor, not at their declaration (`private final Tika tika;` plus `this.tika = new Tika();`). `static final` constants are the exception.
 - Services, adapters, controllers and their constructors are package-private. Port and use-case interfaces are public and have Javadoc.
 - Records for IDs, commands, events and port DTOs. IDs follow `record XId(UUID uniqueComponent)` with `from(String)`, `generate()` and `asText()`.
 - Factory names: commands `issue(..)`, events `record(..)`, aggregates `create(cmd)` / `register(..)`, builders `empty()`, values `of(..)`.
@@ -76,15 +77,15 @@ Ingestion chain: `DocumentRegistered → IngestionJobStarted → DocumentTextExt
 - IntelliJ default formatting, preferably at most 120 columns. Commit messages: `feat:` / `fix:` / `docs:` / `refactor:` plus a lowercase summary.
 
 ## Implemented vs planned
-**Implemented:** PDF upload (PDF only), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
+**Implemented:** PDF upload (PDF only) with content-based media type detection (Tika, `DOCUMENT_SUPPORTED_MEDIA_TYPES`), transactional outbox for ingestion events, dead-letter queue and stalled ingestion job recovery, PDFBox text layer with per-page Tesseract OCR fallback, ICU4J sentence chunking (250 tokens, 40 overlap), Ollama/OpenAI embeddings, pgvector search, optional BM25 + RRF hybrid search, rule-based query classification (SPECIFIC / DOCUMENT_WIDE), LLM query rewriting, conversation memory, document-wide multi-window synthesis, REST + STOMP chat UI.
 
-**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Nothing from it is implemented yet. Phases: 1 multi-format ingestion (MIME detection, JPEG/PNG, shared OCR) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
+**Planned: [`docs/ROADMAP.md`](docs/ROADMAP.md).** Only Phase 1's content-based media type detection is implemented. Phases: 1 multi-format ingestion (MIME detection done; JPEG/PNG, shared OCR open) · 2 AI document classification / `DocumentType` · 3 structured receipt extraction · 4 SQL analytics · 5 Spring AI tool calling + MCP · 6 reports and notifications.
 Don't describe or rely on roadmap capabilities as if they exist. When implementing one (only when asked), follow the roadmap's own constraints:
 - Every upload remains a `Document`. Media type selects the extraction strategy, and document type selects the processing strategy.
 - New processing complements the RAG pipeline. Existing PDF ingestion behaviour must not change.
 - Structured data goes into relational tables (Liquibase). Financial calculations are done in SQL, never by an LLM or vector retrieval.
 - Tools and MCP endpoints delegate to application use cases.
-- Current PDF-only assumptions to revisit: `LocalFileSystemDocumentStorage` (MIME check and `.pdf` extension), `static/js/validation.js`, and the single `TextExtractor` bean.
+- Current PDF-only assumptions to revisit: the supported-type setting (`DOCUMENT_SUPPORTED_MEDIA_TYPES`) and the extension map in `LocalFileSystemDocumentStorage`, `static/js/validation.js`, and the single `TextExtractor` bean.
 
 ## Verification
 - `./mvnw verify` must pass.

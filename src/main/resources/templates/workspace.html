@@ -50,7 +50,8 @@
         <p id="fileName" class="muted file-name">No file selected</p>
         <p id="fileError" class="error" role="status"></p><label for="docName">Document name (optional)</label><input id="docName" placeholder="Defaults to file name">
         <label for="language">Document language</label><select id="language" required><option th:each="lang : ${languages}" th:text="${lang.displayValue}" th:value="${lang.name()}"></option></select>
-        <button class="primary wide" id="upload" disabled>Upload PDF</button>
+        <button class="primary wide" id="upload" disabled><span class="spinner" id="uploadSpinner" aria-hidden="true" hidden></span><span id="uploadLabel">Upload PDF</span></button>
+        <div class="progress indeterminate" id="uploadProgress" role="progressbar" aria-label="Uploading document" hidden><span></span></div>
       </fieldset>
     </form>
     <p id="uploadStatus" role="status" class="muted"></p>

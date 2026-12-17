@@ -34,6 +34,10 @@ public class DocumentEntity {
             nullable = false)
     private DocumentLanguageEntity language;
 
+    @Column(name = "MEDIA_TYPE",
+            nullable = false)
+    private String mediaType;
+
     @Column(name = "CREATED_AT",
             nullable = false)
     private Instant createdAt;
@@ -89,6 +93,14 @@ public class DocumentEntity {
         this.createdAt = createdAt;
     }
 
+
+    public String getMediaType() {
+        return mediaType;
+    }
+
+    public void setMediaType(final String mediaType) {
+        this.mediaType = mediaType;
+    }
 
     public DocumentLanguageEntity getLanguage() {
         return language;

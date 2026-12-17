@@ -27,6 +27,7 @@ public class DocumentToEntityMapper implements Function<Document, DocumentEntity
         entity.setFileReference(domain.fileReference().value());
         entity.setCreatedAt(Instant.now());
         entity.setLanguage(mapLanguage.apply(domain.language()));
+        entity.setMediaType(domain.mediaType().value());
 
         return entity;
     }

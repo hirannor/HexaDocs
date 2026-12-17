@@ -8,6 +8,7 @@ public class DocumentBuilder {
     private String name;
     private FileReference fileReference;
     private DocumentLanguage language;
+    private DocumentMediaType mediaType;
 
     public DocumentBuilder id(final DocumentId id) {
         this.id = id;
@@ -35,7 +36,12 @@ public class DocumentBuilder {
         return this;
     }
 
+    public DocumentBuilder mediaType(final DocumentMediaType mediaType) {
+        this.mediaType = mediaType;
+        return this;
+    }
+
     public Document createDocument() {
-        return new Document(id, kbId, name, fileReference, language);
+        return new Document(id, kbId, name, fileReference, language, mediaType);
     }
 }

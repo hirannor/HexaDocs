@@ -1,6 +1,7 @@
 package io.github.hirannor.hexadocs.adapter.web.rest;
 
 import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
+import io.github.hirannor.hexadocs.domain.document.UnsupportedDocumentMediaType;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -26,6 +27,12 @@ class RestExceptionHandlerTest {
     @Test
     void mapsConversationNotFoundTo404() {
         assertProblem(handler.handleNotFound(new ConversationNotFound("missing")), HttpStatus.NOT_FOUND, "missing");
+    }
+
+    @Test
+    void mapsUnsupportedMediaTypeTo415() {
+        assertProblem(handler.handleUnsupportedMediaType(new UnsupportedDocumentMediaType("Unsupported file type")),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported file type");
     }
 
     @Test

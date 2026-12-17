@@ -25,6 +25,7 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 ### 📄 Document Ingestion
 
 - PDF document upload and processing
+- Content-based media type detection: the type is detected from the file signature (Apache Tika), not from the client `Content-Type` or the file name
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
 - NLP-based semantic chunking
@@ -300,7 +301,8 @@ OpenAI requires internet access, an [API key](https://platform.openai.com/api-ke
 ### Document Ingestion
 
 ```text
-PDF Upload                    ── commits document + DocumentRegistered (outbox)
+PDF Upload                    ── detects the media type from the content (rejects unsupported files with 415),
+                                 commits document + DocumentRegistered (outbox)
     ⇣
 Ingestion Job Start           ── commits job + IngestionJobStarted (outbox)
     ⇣
@@ -513,6 +515,18 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 | `documents_data` | Uploaded documents |
 
 > Running `docker compose down -v` removes the associated named volumes and may permanently delete stored documents, database records, and downloaded models.
+
+### Upload progress
+
+Uploading returns `202` immediately, and the pipeline then runs asynchronously. The page polls `GET /api/documents/{documentId}/ingestion` and shows each uploaded document moving through `QUEUED`, `EXTRACTING`, `INDEXING` and `COMPLETED` (or `FAILED` with the error), so you can see when it is ready to ask about.
+
+### Supported media types
+
+The media type of an upload is detected from its content (file signature) and recorded on the document (`HEX_DOCUMENTS.MEDIA_TYPE`). The client `Content-Type` and the file name are ignored. Content that is empty, undetectable or not in the supported set is rejected with HTTP 415 before any document, ingestion job or stored file is created. Files are stored with an extension that follows the recorded media type.
+
+| Variable | Default | Description |
+|---|---|---|
+| `DOCUMENT_SUPPORTED_MEDIA_TYPES` | `application/pdf` | Comma-separated media types accepted on upload. Only PDF is processed so far |
 
 ### Upload cleanup and orphan sweep
 

@@ -22,6 +22,7 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <pdfbox.version>3.0.8</pdfbox.version>
         <icu4j.version>79.1</icu4j.version>
+        <tika.version>3.2.3</tika.version>
         <tess4j.version>5.22.0</tess4j.version>
     </properties>
 
@@ -103,6 +104,12 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>${pdfbox.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.apache.tika</groupId>
+            <artifactId>tika-core</artifactId>
+            <version>${tika.version}</version>
         </dependency>
 
         <dependency>

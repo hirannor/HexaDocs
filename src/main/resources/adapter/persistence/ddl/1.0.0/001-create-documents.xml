@@ -31,6 +31,10 @@
                 <constraints nullable="false"/>
             </column>
 
+            <column name="MEDIA_TYPE" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+
             <column name="CREATED_AT" type="TIMESTAMP"/>
 
         </createTable>

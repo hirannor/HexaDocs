@@ -20,9 +20,10 @@ paths:
 - Frontend (`static/js`, ES modules, no build step):
   - HTTP calls go only in `api.js` and UI guards in `validation.js`. State and DOM handling live in `workspace.js`, and STOMP code in `chat-client.js`.
   - Render server data with `textContent`, never `innerHTML`.
-  - `validation.js` reads `kb.readyDocumentCount`, which `KnowledgeBaseResponse` returns: the number of documents whose ingestion job is COMPLETED, from the `KnowledgeBaseReadiness` use case. The page reads it on load and on Refresh collections; it is not live.
+  - `validation.js` reads `kb.readyDocumentCount`, which `KnowledgeBaseResponse` returns: the number of documents whose ingestion job is COMPLETED, from the `KnowledgeBaseReadiness` use case. The page reads it on load, on Refresh collections, and once when an uploaded document finishes.
+  - After an upload the page polls `GET /api/documents/{id}/ingestion` (`DocumentIngestionController`, from `IngestionJobDisplaying.displayByDocumentId`) until the job is COMPLETED or FAILED and shows per-document progress (QUEUED, EXTRACTING, INDEXING, COMPLETED, FAILED). A document without a job yet reads as QUEUED.
 - Error handling: one `RestExceptionHandler` (`@RestControllerAdvice` extending `ResponseEntityExceptionHandler`) in `adapter/web/rest`. `ProblemDetail` (RFC 9457) is the only REST error representation; don't add custom error DTOs.
   - Domain `*NotFound` → 404 (add new ones to the handler), `IllegalArgumentException` → 400, Spring MVC exceptions keep their framework status and headers, any other exception → 500 with a generic `detail` (the stack trace is only logged).
-  - Domain exceptions carry no HTTP concepts. A dedicated 415 mapping is deferred to the multi-format upload issue (#7). `@Valid` is not used yet.
+  - Domain exceptions carry no HTTP concepts. `UnsupportedDocumentMediaType` → 415 (content-based media type detection on upload). `@Valid` is not used yet.
   - `api.js` reads `detail` from the error body and falls back to `Request failed (<status>)` for empty or non-JSON bodies.
 - Planned (ROADMAP Phase 1): uploads become multi-format. The PDF-only checks here and in `validation.js` and `workspace.html` will need to change along with the backend MIME detection.

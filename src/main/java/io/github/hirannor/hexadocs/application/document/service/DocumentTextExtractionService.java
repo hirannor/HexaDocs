@@ -7,6 +7,8 @@ import io.github.hirannor.hexadocs.application.document.port.storage.documenttex
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentTextExtracting;
 import io.github.hirannor.hexadocs.application.document.usecase.ExtractDocumentText;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
+import io.github.hirannor.hexadocs.domain.document.Document;
+import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,7 @@ import java.util.List;
 class DocumentTextExtractionService implements DocumentTextExtracting {
     private static final Logger LOGGER = LoggerFactory.getLogger(DocumentTextExtractionService.class);
 
+    private final DocumentMetadataRepository documents;
     private final DocumentStorage storage;
     private final TextExtractor extractor;
     private final DocumentTextStorage documentTextStorage;
@@ -34,10 +37,12 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
     private final IngestionJobProgressRecording ingestionJobProgress;
     private final TransactionOperations transactions;
 
-    DocumentTextExtractionService(final DocumentStorage storage, final TextExtractor extractor,
+    DocumentTextExtractionService(final DocumentMetadataRepository documents, final DocumentStorage storage,
+                                  final TextExtractor extractor,
                                   final MessagePublisher messages, final DocumentTextStorage documentTextStorage,
                                   final IngestionJobProgressRecording ingestionJobProgress,
                                   final PlatformTransactionManager transactionManager) {
+        this.documents = documents;
         this.storage = storage;
         this.extractor = extractor;
         this.messages = messages;
@@ -53,7 +58,10 @@ class DocumentTextExtractionService implements DocumentTextExtracting {
                     "Starting document text extraction | " + "documentId={} | ingestionJobId={} | " + "knowledgeBaseId={}",
                     command.documentId(), command.ingestionJobId(), command.knowledgeBaseId());
 
-            final byte[] file = storage.loadById(command.documentId())
+            final Document document = documents.findById(command.documentId())
+                    .orElseThrow(() -> new IllegalStateException("Document not found: " + command.documentId()));
+
+            final byte[] file = storage.loadById(command.documentId(), document.mediaType())
                     .orElseThrow(() -> new IllegalStateException("Document not found: " + command.documentId()));
 
             LOGGER.info("Document loaded from storage | " + "documentId={} | sizeBytes={}", command.documentId(),

@@ -3,6 +3,7 @@ package io.github.hirannor.hexadocs.adapter.file.localfilesystem;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentFile;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.StoredDocument;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,7 +42,7 @@ class LocalFileSystemDocumentStorageTest {
     void storeThenDeleteLeavesNothing() {
         final DocumentId id = DocumentId.generate();
         final var storage = storage();
-        storage.store(id, DocumentFile.of("a", "application/pdf", new byte[]{1}));
+        storage.store(id, DocumentFile.of("a", DocumentMediaType.PDF, new byte[]{1}));
 
         storage.delete(id);
 
@@ -49,10 +50,46 @@ class LocalFileSystemDocumentStorageTest {
     }
 
     @Test
+    void storedPdfIsLoadedByItsMediaType() {
+        final DocumentId id = DocumentId.generate();
+        final var storage = storage();
+        storage.store(id, DocumentFile.of("report", DocumentMediaType.PDF, new byte[]{1, 2, 3}));
+
+        assertThat(storage.loadById(id, DocumentMediaType.PDF)).hasValue(new byte[]{1, 2, 3});
+        assertThat(root.resolve(id.asText()).resolve("report.pdf")).exists();
+    }
+
+    @Test
+    void previouslyStoredPdfRemainsLoadable() throws Exception {
+        final DocumentId id = DocumentId.generate();
+        Files.createDirectories(root.resolve(id.asText()));
+        Files.write(root.resolve(id.asText()).resolve("legacy_name.pdf"), new byte[]{9});
+
+        assertThat(storage().loadById(id, DocumentMediaType.PDF)).hasValue(new byte[]{9});
+    }
+
+    @Test
+    void loadIsEmptyWhenNothingWasStored() {
+        assertThat(storage().loadById(DocumentId.generate(), DocumentMediaType.PDF)).isEmpty();
+    }
+
+    @Test
+    void mediaTypeWithoutStorageFormatIsRejectedAndNothingIsWritten() {
+        final DocumentId id = DocumentId.generate();
+        final var storage = storage();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> storage
+                        .store(id, DocumentFile.of("a", DocumentMediaType.of("image/png"), new byte[]{1})))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(storage.exists(id)).isFalse();
+    }
+
+    @Test
     void listStoredReturnsOnlyUuidDirectoriesAndSkipsOthers() throws Exception {
         final DocumentId id = DocumentId.generate();
         final var storage = storage();
-        storage.store(id, DocumentFile.of("a", "application/pdf", new byte[]{1}));
+        storage.store(id, DocumentFile.of("a", DocumentMediaType.PDF, new byte[]{1}));
         Files.createDirectories(root.resolve("not-a-uuid"));
         Files.writeString(root.resolve(DocumentId.generate().asText()), "a file, not a directory");
 
