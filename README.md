@@ -791,6 +791,8 @@ brew install tesseract
 
 For containerized deployments, Tesseract and the required language data must be available inside the application container rather than on the host machine.
 
+**Native library versions.** On Windows, Tess4J uses its bundled Tesseract and Leptonica DLLs. On Linux and macOS it loads the system libraries, and Tess4J 5.22 needs Tesseract 5.5 and a recent Leptonica: with an older Leptonica (for example 1.82 on Ubuntu 24.04), every OCR call fails with `UnsatisfiedLinkError` (`pixFindBaselinesGen`). The Docker runtime image is therefore based on Ubuntu 26.04 (Tesseract 5.5.0, Leptonica 1.86.0).
+
 ### 🌍 Language Support
 
 Tesseract requires trained language data for the languages being processed.

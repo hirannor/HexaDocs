@@ -109,4 +109,5 @@ Don't describe or rely on roadmap capabilities as if they exist. When implementi
 - Liquibase (pre-release policy, see `.claude/rules/persistence.md`): a change to an existing table goes into its original changeset, and new tables get new changesets.
   - This breaks checksum validation on existing local databases. Reconcile explicitly, with approval: matching DDL plus `MD5SUM = NULL` for exactly that changeset, in one transaction. Never bypass validation.
   - Once released, changesets become immutable.
+- On Linux, Tess4J 5.22 loads the system Tesseract (5.5) and Leptonica, and fails every OCR call with `UnsatisfiedLinkError` if Leptonica is too old. The Docker runtime is Ubuntu 26.04 for that reason. Keep the base image and the Tess4J version in step.
 - Never read `.env`, `storage/` or `logs/`.
