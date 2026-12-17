@@ -182,7 +182,7 @@ HexaDocs is under active development and not released yet. Only implemented capa
 - **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt values are not validated ([details](docs/INGESTION.md#limitations)).
 - **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
-- **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and RabbitMQ data is expected not to survive container recreation ([details](docs/EVENT-DELIVERY.md#limitations)).
+- **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).
 - **Hardware:** AMD GPU acceleration under WSL2 is experimental ([details](docs/DEPLOYMENT.md#limitations)).
 
 ## License
