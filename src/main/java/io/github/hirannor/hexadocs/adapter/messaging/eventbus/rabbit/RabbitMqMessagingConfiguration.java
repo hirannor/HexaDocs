@@ -67,7 +67,7 @@ public class RabbitMqMessagingConfiguration {
     /**
      * The message queue dead-letters rejected messages to the dead-letter exchange with their original routing key.
      * RabbitMQ cannot change the arguments of an existing queue: a queue declared before dead-lettering existed must
-     * be deleted once (see the README), otherwise the listener refuses to start.
+     * be deleted once (see docs/EVENT-DELIVERY.md, queue migration), otherwise the listener refuses to start.
      */
     @Bean
     Queue messageQueue() {

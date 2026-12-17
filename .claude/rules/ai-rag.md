@@ -17,7 +17,7 @@ paths:
   4. Add a `ChatPromptFactory` method implemented in `DefaultChatPromptFactory`.
   - Placeholders are positional `%s`, filled with context first and question second.
   - Keep the `<task>/<context>/<question>` layout and the exact fallback sentence `I don't know based on the provided documents.`
-- Retrieval settings live in `SpringAiConfigurationProperties`, a record validated in its compact constructors. Back each new setting with an env var in `application.yaml`, `.env.example` and the README. Don't hard-code tuning values.
+- Retrieval settings live in `SpringAiConfigurationProperties`, a record validated in its compact constructors. Back each new setting with an env var in `application.yaml`, `.env.example` and `docs/CONFIGURATION.md` (with the source of its default and any difference between the sources). Don't hard-code tuning values.
 - Scope every search path to the knowledge base: the vector filter expression, the `Bm25Search` `WHERE` clause and `SpringAiPgVectorDocumentContentReader`.
 - Hybrid search = `vectorSearch(candidateTopK)` + `Bm25Search` + `ReciprocalRankFusion` (`1/(k+rank)`, ties broken by id). Keep fusion deterministic. Fused results add the metadata keys `retrievalStrategy`, `fusionScore`, `vectorScore` and `bm25Score`.
 - `SpringAiQueryRewriter` must fall back to the original question on any suspicious output. Extend `sanitize` rather than trusting raw LLM text.

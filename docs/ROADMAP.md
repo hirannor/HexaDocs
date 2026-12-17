@@ -1,4 +1,15 @@
-# HexaDocs – Development Roadmap
+# 🗺️ HexaDocs — Development Roadmap
+
+The planned development of HexaDocs, phase by phase, with the completion status of every item. Implemented capabilities are described in the [README](../README.md) and the documents it links to.
+
+[← Back to the README](../README.md)
+
+## Contents
+
+- [Vision](#vision)
+- [Architectural Direction](#architectural-direction)
+- [Development Roadmap](#development-roadmap)
+- [Target Document Processing Architecture](#target-document-processing-architecture)
 
 ## Vision
 
@@ -188,3 +199,4 @@ flowchart TD
     ANALYTICS --> TOOLS
     TOOLS --> CHAT
     ANALYTICS --> REPORTS
+```

@@ -31,6 +31,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Editing an applied changeset changes its checksum. Every existing database then fails Liquibase validation at startup until it is reconciled. Never disable or bypass checksum validation (`validCheckSum ANY`, ignoring failures). Instead:
      - Name the reconciliation the local database needs and ask the user before applying it.
      - Default (non-destructive): one transaction that applies the same DDL by hand and clears the checksum of exactly that changeset, identified by `ID`, `AUTHOR` and `FILENAME` (`UPDATE DATABASECHANGELOG SET MD5SUM = NULL WHERE …`). Liquibase stores the new checksum on its next run.
+     - Record the approved reconciliation SQL in `docs/DEVELOPMENT.md` ("Schema changes before the first release").
      - Deleting data, dropping schemas, removing Docker volumes or resetting the database needs explicit approval.
    - Add `context="hybrid"` only for ParadeDB-specific DDL.
    - Once HexaDocs is released, applied changesets become immutable and every change gets a new incremental changeset.

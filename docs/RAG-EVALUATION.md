@@ -2,6 +2,18 @@
 
 This guide provides a reproducible manual evaluation of the HexaDocs document ingestion and Retrieval-Augmented Generation (RAG) pipeline using a fictional technical manual.
 
+[← Back to the README](../README.md)
+
+## Contents
+
+- [Test document](#-test-document)
+- [Running the evaluation](#-running-the-evaluation)
+- [Primary regression suite](#-primary-regression-suite)
+- [Extended evaluation suite](#-extended-evaluation-suite)
+- [Evaluation criteria](#-evaluation-criteria)
+- [Performance evaluation](#-performance-evaluation)
+- [Scope and limitations](#️-scope-and-limitations)
+
 ## 📄 Test document
 
 Download or open the [Aurora-7 Technical Manual (PDF)](../samples/hexadocs_rag_test.pdf).
@@ -15,20 +27,21 @@ The manual is synthetic test material, not documentation for a real product. It 
 | 3 | Troubleshooting and factory reset |
 | 4 | Data handling, warranty and technical support |
 
-Suggested repository layout:
+Files used by the evaluation:
 
 ```text
 HexaDocs/
-├── README.md
 ├── docs/
-│   └── RAG-EVALUATION.md
+│   └── RAG-EVALUATION.md        this guide
 └── samples/
-    └── hexadocs_rag_test.pdf
+    ├── hexadocs_rag_test.pdf    the test manual
+    ├── receipt_1.png            receipt samples for receipt extraction checks,
+    └── receipt_2.png            not used by the suites below
 ```
 
 ## 🚀 Running the evaluation
 
-1. Start HexaDocs using the appropriate Docker Compose configuration documented in the main README.
+1. Start HexaDocs using the appropriate Docker Compose configuration from [Deployment](DEPLOYMENT.md#starting-the-stack).
 2. Open <http://localhost:8080>.
 3. Create a dedicated Knowledge Base and upload the test PDF only.
 4. Wait for document ingestion to complete.
