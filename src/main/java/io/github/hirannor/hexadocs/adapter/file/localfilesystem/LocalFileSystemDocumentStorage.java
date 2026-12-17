@@ -5,7 +5,7 @@ import io.github.hirannor.hexadocs.application.document.port.storage.document.Do
 import io.github.hirannor.hexadocs.application.document.port.storage.document.StoredDocument;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import org.springframework.stereotype.Component;
-import org.springframework.util.MimeType;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,13 +17,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 @Component
 class LocalFileSystemDocumentStorage implements DocumentStorage {
-    private static final String PDF_EXTENSION = ".pdf";
-    private static final MimeType PDF_MIME_TYPE = MimeType.valueOf("application/pdf");
+    private static final Map<DocumentMediaType, String> EXTENSIONS = Map.of(DocumentMediaType.PDF, ".pdf");
 
     private final String rootPath;
 
@@ -34,12 +34,13 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
     @Override
     public void store(final DocumentId documentId, final DocumentFile file) {
         validateDocument(file);
+        final String extension = extensionOf(file.mediaType());
 
         try {
             final Path dir = Paths.get(rootPath).resolve(documentId.asText());
             Files.createDirectories(dir);
 
-            final String fileName = sanitizeFileName(file.fileName()) + PDF_EXTENSION;
+            final String fileName = sanitizeFileName(file.fileName()) + extension;
 
             final Path target = dir.resolve(fileName);
 
@@ -52,7 +53,9 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
     }
 
     @Override
-    public Optional<byte[]> loadById(final DocumentId documentId) {
+    public Optional<byte[]> loadById(final DocumentId documentId, final DocumentMediaType mediaType) {
+        final String extension = extensionOf(mediaType);
+
         try {
             final Path dir = Paths.get(rootPath).resolve(documentId.asText());
 
@@ -61,7 +64,7 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
             }
 
             try (var stream = Files.list(dir)) {
-                return stream.filter(Files::isRegularFile).filter(this::isPdfExtension).findFirst()
+                return stream.filter(Files::isRegularFile).filter(path -> path.toString().endsWith(extension)).findFirst()
                         .map(this::readToBytes);
             }
 
@@ -132,8 +135,15 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
         }
     }
 
-    private boolean isPdfExtension(final Path p) {
-        return p.toString().endsWith(PDF_EXTENSION);
+    private String extensionOf(final DocumentMediaType mediaType) {
+        final String extension = mediaType == null ? null : EXTENSIONS.get(mediaType);
+
+        if (extension == null) {
+            throw new IllegalArgumentException("No storage format for media type: "
+                    + (mediaType == null ? null : mediaType.value()));
+        }
+
+        return extension;
     }
 
     private void validateDocument(final DocumentFile file) {
@@ -141,14 +151,8 @@ class LocalFileSystemDocumentStorage implements DocumentStorage {
             throw new IllegalArgumentException("File is empty");
         }
 
-        if (file.contentType() == null) {
-            throw new IllegalArgumentException("Content type is required");
-        }
-
-        final MimeType mimeType = MimeType.valueOf(file.contentType());
-
-        if (!PDF_MIME_TYPE.equals(mimeType)) {
-            throw new IllegalArgumentException("Only PDF files are supported. Received: " + file.contentType());
+        if (file.mediaType() == null) {
+            throw new IllegalArgumentException("Media type is required");
         }
     }
 

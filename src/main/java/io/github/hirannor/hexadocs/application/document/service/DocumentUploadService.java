@@ -1,5 +1,6 @@
 package io.github.hirannor.hexadocs.application.document.service;
 
+import io.github.hirannor.hexadocs.application.document.port.detection.MediaTypeDetector;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentFile;
 import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentUploading;
@@ -24,14 +25,19 @@ class DocumentUploadService implements DocumentUploading {
     private final KnowledgeBaseRepository knowledgeBases;
     private final DocumentStorage documentStorage;
     private final MessagePublisher messages;
+    private final MediaTypeDetector mediaTypeDetector;
+    private final DocumentMediaTypePolicy mediaTypePolicy;
 
     DocumentUploadService(final DocumentMetadataRepository documentMetadata,
                           final KnowledgeBaseRepository knowledgeBases, final DocumentStorage documentStorage,
-                          final MessagePublisher messages) {
+                          final MessagePublisher messages, final MediaTypeDetector mediaTypeDetector,
+                          final DocumentMediaTypePolicy mediaTypePolicy) {
         this.documentMetadata = documentMetadata;
         this.knowledgeBases = knowledgeBases;
         this.documentStorage = documentStorage;
         this.messages = messages;
+        this.mediaTypeDetector = mediaTypeDetector;
+        this.mediaTypePolicy = mediaTypePolicy;
     }
 
     @Override
@@ -42,21 +48,26 @@ class DocumentUploadService implements DocumentUploading {
         knowledgeBases.findById(command.knowledgeBaseId()).orElseThrow(() -> new KnowledgeBaseNotFound(
                 "Knowledge base not found with id " + command.knowledgeBaseId().asText()));
 
+        // The media type comes from the bytes only. The client content type and file name are not trusted.
+        final DocumentMediaType mediaType = mediaTypeDetector.detect(content);
+        mediaTypePolicy.requireSupported(mediaType);
+
         final DocumentId id = DocumentId.generate();
 
         final Document document = Document.register(id, command.knowledgeBaseId(), command.name(),
-                FileReference.of(id.asText()), command.language());
+                FileReference.of(id.asText()), command.language(), mediaType);
 
         documentMetadata.save(document);
 
         compensateStoredFileOnRollback(id);
 
-        documentStorage.store(id, DocumentFile.of(command.name(), command.contentType(), content));
+        documentStorage.store(id, DocumentFile.of(command.name(), mediaType, content));
 
         document.events().forEach(messages::publish);
         document.clearEvents();
 
-        LOGGER.info("Document upload completed successfully | documentId={}", id.asText());
+        LOGGER.info("Document upload completed successfully | documentId={} | mediaType={}", id.asText(),
+                mediaType.value());
 
         return id;
     }

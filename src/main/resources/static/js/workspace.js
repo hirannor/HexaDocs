@@ -52,6 +52,9 @@ function controls() {
     $('conversationHint').textContent = !state.kb ? 'Select a knowledge base first.' : state.kb.readyDocumentCount === 0 ? 'Upload and index a PDF first.' : state.kb.readyDocumentCount == null ? 'Document readiness is verified by the server, if supported.' : '';
     $('uploadFields').disabled = !validation.canUpload(state);
     $('upload').disabled = !validation.canUpload(state) || !!fileError() || !$('language').value;
+    $('uploadSpinner').hidden = $('uploadProgress').hidden = !state.uploading;
+    $('uploadLabel').textContent = state.uploading ? 'Uploading…' : 'Upload PDF';
+    $('uploadForm').setAttribute('aria-busy', String(state.uploading));
     $('kb').disabled = state.creating || state.uploading;
     $('newKb').disabled = state.creating || state.uploading;
     $('reloadKb').disabled = state.creating || state.uploading;
@@ -96,7 +99,46 @@ function renderConversations() {
 function renderUploads() {
     $('documentContext').textContent = state.kb ? `Upload PDFs to ${state.kb.name}.` : 'Select a knowledge base to upload PDFs.';
     const entries = state.uploads.get(idOf(state.kb?.id)) || [];
-    $('uploads').replaceChildren(...(entries.length ? entries.map(name => node('p', `${name} · Uploaded`)) : [node('p', 'No uploads this session.', 'muted')]));
+    $('uploads').replaceChildren(...(entries.length ? entries.map(uploadItem) : [node('p', 'No uploads this session.', 'muted')]));
+}
+
+// Pipeline progress of one uploaded document: label and bar position per state reported by the server.
+const INGESTION_STEPS = {
+    QUEUED: ['Queued…', 10],
+    EXTRACTING: ['Extracting text…', 40],
+    INDEXING: ['Indexing…', 75],
+    COMPLETED: ['Ready to ask about', 100],
+    FAILED: ['Failed', 100],
+    TIMEOUT: ['Still processing. Use Refresh collections to check later.', 75],
+    UNKNOWN: ['Status unavailable. Restart the app if you just updated it, then use Refresh collections.', 50]
+};
+const isActive = entry => entry.state in INGESTION_STEPS && !['COMPLETED', 'FAILED', 'TIMEOUT', 'UNKNOWN'].includes(entry.state);
+
+function uploadItem(entry) {
+    const [label, percent] = INGESTION_STEPS[entry.state] || INGESTION_STEPS.QUEUED;
+    const item = document.createElement('div');
+    item.className = 'upload-item';
+    item.dataset.state = entry.state;
+    const head = node('div', '', 'upload-head');
+    const icon = node('span', entry.state === 'COMPLETED' ? '✓' : entry.state === 'FAILED' ? '✕' : '', isActive(entry) ? 'spinner' : 'state-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    head.append(icon, node('span', entry.name, 'upload-name'));
+    const bar = node('div', '', 'progress');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', `Processing ${entry.name}`);
+    bar.setAttribute('aria-valuenow', String(percent));
+    const fill = document.createElement('span');
+    fill.style.width = `${percent}%`;
+    fill.className = isActive(entry) ? 'moving' : '';
+    bar.append(fill);
+    const text = entry.state === 'FAILED' && entry.error ? `Failed: ${entry.error}` : entry.state === 'UNKNOWN' && entry.problem ? `${label} (${entry.problem})` : label;
+    item.append(head, bar, node('p', text, 'small upload-state'));
+    return item;
+}
+
+function setUploadStatus(text, tone = '') {
+    $('uploadStatus').textContent = text;
+    $('uploadStatus').dataset.tone = tone;
 }
 
 function resetChat() {
@@ -110,22 +152,50 @@ function resetChat() {
     controls();
 }
 
-// Ingestion runs asynchronously after an upload, so poll the knowledge base list until its ready document count
-// rises above the value at upload time. Gives up after a timeout, for example when the ingestion job failed.
-const READINESS_POLL_MS = 3000;
-const READINESS_POLL_TIMEOUT_MS = 5 * 60 * 1000;
-let readinessPoll = null;
+// Ingestion runs asynchronously after an upload. Poll the document's own ingestion status until the pipeline reaches
+// COMPLETED or FAILED, then refresh the knowledge bases so the ready document count is current. Gives up after a
+// timeout, for example when the server is unreachable or the pipeline is stuck.
+const INGESTION_POLL_MS = 1500;
+const INGESTION_POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
-function watchReadiness(kbId, baseline) {
-    clearTimeout(readinessPoll);
-    const deadline = Date.now() + READINESS_POLL_TIMEOUT_MS;
+function trackIngestion(entry, kbId, baseline) {
+    const deadline = Date.now() + INGESTION_POLL_TIMEOUT_MS;
+    let failures = 0;
     const tick = async () => {
-        await loadBases();
-        const kb = state.bases.find(b => same(b.id, kbId));
-        if (kb && kb.readyDocumentCount > baseline) return;
-        if (Date.now() < deadline) readinessPoll = setTimeout(tick, READINESS_POLL_MS);
+        try {
+            const status = await api.ingestion(entry.documentId);
+            entry.state = status.state;
+            entry.error = status.error;
+            entry.problem = null;
+            failures = 0;
+        } catch (error) {
+            console.error(error);
+            failures++;
+            // The status could not be read. Fall back to the ready document count, so a finished job is still noticed.
+            await loadBases();
+            const kb = state.bases.find(b => same(b.id, kbId));
+            if (kb && kb.readyDocumentCount > baseline) entry.state = 'COMPLETED';
+            else if (failures >= 3) {
+                entry.state = 'UNKNOWN';
+                entry.problem = error.message;
+            }
+        }
+        renderUploads();
+        if (entry.state === 'COMPLETED' || entry.state === 'FAILED') {
+            if (!state.uploading) {
+                if (entry.state === 'COMPLETED') setUploadStatus(`${entry.name} is indexed and ready. You can now ask questions about it.`, 'success');
+                else setUploadStatus(`Processing ${entry.name} failed: ${entry.error || 'unknown error'}`, 'error');
+            }
+            if (entry.state === 'COMPLETED') await loadBases();
+            return;
+        }
+        if (Date.now() < deadline) setTimeout(tick, INGESTION_POLL_MS);
+        else {
+            entry.state = 'TIMEOUT';
+            renderUploads();
+        }
     };
-    readinessPoll = setTimeout(tick, READINESS_POLL_MS);
+    setTimeout(tick, 500);
 }
 
 async function loadBases() {
@@ -149,7 +219,7 @@ async function selectBase(id) {
     resetChat();
     renderConversations();
     renderUploads();
-    $('uploadStatus').textContent = '';
+    setUploadStatus('');
     $('uploadForm').reset();
     fileChanged();
     $('chatKb').textContent = state.kb?.name || 'Workspace';
@@ -276,7 +346,7 @@ async function upload(event) {
     if (!validation.canUpload(state)) return;
     const file = $('file').files[0];
     if (fileError() || !$('language').value) {
-        $('uploadStatus').textContent = fileError() || 'Choose a document language.';
+        setUploadStatus(fileError() || 'Choose a document language.', 'error');
         return;
     }
     const name = $('docName').value.trim() || file.name;
@@ -288,18 +358,19 @@ async function upload(event) {
     data.append('language', $('language').value);
     state.uploading = true;
     controls();
-    $('uploadStatus').textContent = 'Uploading…';
+    setUploadStatus('Uploading and checking the file, please wait…', 'progress');
     try {
-        await api.upload(data);
+        const result = await api.upload(data);
         const key = idOf(kb.id);
-        state.uploads.set(key, [...(state.uploads.get(key) || []), name]);
-        $('uploadStatus').textContent = 'Upload completed.';
+        const entry = {name, documentId: result.documentId, state: 'QUEUED', error: null};
+        state.uploads.set(key, [...(state.uploads.get(key) || []), entry]);
+        setUploadStatus('Upload completed. Processing continues in the background. Watch the progress below.', 'progress');
         $('uploadForm').reset();
         fileChanged();
         renderUploads();
-        watchReadiness(kb.id, kb.readyDocumentCount ?? 0);
+        trackIngestion(entry, kb.id, kb.readyDocumentCount ?? 0);
     } catch (error) {
-        $('uploadStatus').textContent = `Upload failed (${error.message}). Your selection is retained; try again.`;
+        setUploadStatus(`Upload failed (${error.message}). Your selection is retained; try again.`, 'error');
         console.error(error);
     } finally {
         state.uploading = false;
@@ -379,7 +450,7 @@ for (const type of ['dragover', 'dragleave', 'drop']) $('dropzone').addEventList
     $('dropzone').classList.toggle('drag', type === 'dragover' && !state.uploading && !!state.kb);
     if (type === 'drop' && validation.canUpload(state)) {
         if (event.dataTransfer.files.length !== 1) {
-            $('uploadStatus').textContent = 'Choose one PDF at a time.';
+            setUploadStatus('Choose one PDF at a time.', 'error');
             return;
         }
         $('file').files = event.dataTransfer.files;

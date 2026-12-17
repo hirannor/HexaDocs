@@ -7,7 +7,11 @@ import io.github.hirannor.hexadocs.application.document.port.storage.document.Do
 import io.github.hirannor.hexadocs.application.document.port.storage.documenttext.DocumentTextStorage;
 import io.github.hirannor.hexadocs.application.document.usecase.ExtractDocumentText;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
+import io.github.hirannor.hexadocs.domain.document.Document;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.document.DocumentLanguage;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
+import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
@@ -39,6 +43,7 @@ class DocumentTextExtractionServiceTest {
     private final IngestionJobId jobId = IngestionJobId.generate();
     private final List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Hello", ExtractionMethod.TEXT_LAYER));
 
+    private DocumentMetadataRepository documents;
     private DocumentStorage storage;
     private TextExtractor extractor;
     private MessagePublisher messages;
@@ -57,9 +62,12 @@ class DocumentTextExtractionServiceTest {
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
-        when(storage.loadById(documentId)).thenReturn(Optional.of(new byte[]{1, 2, 3}));
+        documents = mock(DocumentMetadataRepository.class);
+        when(documents.findById(documentId)).thenReturn(Optional.of(new Document(documentId, knowledgeBaseId, "doc.pdf",
+                null, DocumentLanguage.ENGLISH, DocumentMediaType.PDF)));
+        when(storage.loadById(documentId, DocumentMediaType.PDF)).thenReturn(Optional.of(new byte[]{1, 2, 3}));
 
-        service = new DocumentTextExtractionService(storage, extractor, messages, documentTextStorage, progress,
+        service = new DocumentTextExtractionService(documents, storage, extractor, messages, documentTextStorage, progress,
                 transactionManager);
     }
 

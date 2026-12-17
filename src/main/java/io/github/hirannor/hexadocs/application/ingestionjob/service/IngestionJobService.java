@@ -6,6 +6,7 @@ import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJob
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobStarting;
+import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobAlreadyExists;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
@@ -68,6 +69,12 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
     @Transactional(readOnly = true)
     public Optional<IngestionJob> displayBy(final IngestionJobId jobId) {
         return ingestionJobs.findById(jobId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<IngestionJob> displayByDocumentId(final DocumentId documentId) {
+        return ingestionJobs.findByDocumentId(documentId);
     }
 
     /**

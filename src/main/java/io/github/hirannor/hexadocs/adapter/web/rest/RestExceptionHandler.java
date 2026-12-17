@@ -1,6 +1,7 @@
 package io.github.hirannor.hexadocs.adapter.web.rest;
 
 import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
+import io.github.hirannor.hexadocs.domain.document.UnsupportedDocumentMediaType;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,11 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler({KnowledgeBaseNotFound.class, ConversationNotFound.class})
     ProblemDetail handleNotFound(final RuntimeException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(UnsupportedDocumentMediaType.class)
+    ProblemDetail handleUnsupportedMediaType(final UnsupportedDocumentMediaType exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNSUPPORTED_MEDIA_TYPE, exception.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

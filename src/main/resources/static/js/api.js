@@ -22,5 +22,6 @@ export const api = {
     conversations: id => request(conversations(id)),
     createConversation: (id, title) => request(conversations(id), json({title})),
     messages: id => request(`/api/conversations/${encodeURIComponent(id)}/messages`),
-    upload: data => request('/api/documents/upload', {method: 'POST', body: data})
+    upload: data => request('/api/documents/upload', {method: 'POST', body: data}),
+    ingestion: documentId => request(`/api/documents/${encodeURIComponent(documentId)}/ingestion`)
 };

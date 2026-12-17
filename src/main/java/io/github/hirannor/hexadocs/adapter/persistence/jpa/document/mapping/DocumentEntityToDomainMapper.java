@@ -5,6 +5,7 @@ import io.github.hirannor.hexadocs.adapter.persistence.jpa.document.DocumentLang
 import io.github.hirannor.hexadocs.domain.document.Document;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.DocumentLanguage;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
 import io.github.hirannor.hexadocs.domain.document.FileReference;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 
@@ -26,6 +27,7 @@ public class DocumentEntityToDomainMapper implements Function<DocumentEntity, Do
         return Document.empty().id(DocumentId.from(entity.getDocumentId()))
                 .kbId(KnowledgeBaseId.from(entity.getKnowledgeBaseId())).name(entity.getName())
                 .fileReference(FileReference.of(entity.getFileReference()))
-                .language(mapLanguage.apply(entity.getLanguage())).createDocument();
+                .language(mapLanguage.apply(entity.getLanguage()))
+                .mediaType(DocumentMediaType.of(entity.getMediaType())).createDocument();
     }
 }

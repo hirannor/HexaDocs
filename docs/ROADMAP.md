@@ -44,7 +44,7 @@ semantic and hybrid retrieval.
 Extend the existing document ingestion pipeline to support
 additional file formats.
 
-- [ ] Content-based MIME type detection.
+- [x] Content-based MIME type detection.
 - [ ] JPEG and PNG image upload support.
 - [ ] Media-type-based text extraction strategies.
 - [ ] Shared OCR processing infrastructure.
