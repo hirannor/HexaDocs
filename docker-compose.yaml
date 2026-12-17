@@ -19,12 +19,16 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     restart: unless-stopped
+    # Fixed node name (rabbit@rabbitmq) and a named volume: queues and messages survive recreation.
+    hostname: rabbitmq
     ports:
       - "${RABBITMQ_PORT:-5672}:5672"
       - "15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 5s
@@ -169,7 +173,6 @@ services:
         condition: service_completed_successfully
 
 volumes:
-  postgres_data:
   paradedb_data:
   rabbitmq_data:
   ollama_data:

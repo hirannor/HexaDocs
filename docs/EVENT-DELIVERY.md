@@ -13,6 +13,7 @@ How HexaDocs delivers its events reliably: the transactional outbox, routing, de
 - [Transaction boundaries](#transaction-boundaries)
 - [Dead-letter handling](#dead-letter-handling)
 - [RabbitMQ message persistence and container lifecycle](#rabbitmq-message-persistence-and-container-lifecycle)
+- [Migrating RabbitMQ data from an anonymous volume](#migrating-rabbitmq-data-from-an-anonymous-volume)
 - [Queue migration for existing RabbitMQ data](#queue-migration-for-existing-rabbitmq-data)
 - [Replaying dead-lettered messages (manual)](#replaying-dead-lettered-messages-manual)
 - [Stalled job recovery](#stalled-job-recovery)
@@ -148,38 +149,66 @@ Message dead-lettered | messageId=… | type=… | ingestionJobId=… | reason=�
 
 ## RabbitMQ message persistence and container lifecycle
 
-This section describes the current behaviour. Making RabbitMQ data survive container recreation is tracked in [#54](https://github.com/hirannor/HexaDocs/issues/54).
-
-**What the application declares** (confirmed in the code):
+**What the application declares:**
 
 - `messages.queue` and `messages.dlq` are durable queues; the exchanges are durable too.
 - Outbox-relayed messages are published with delivery mode `PERSISTENT`. Direct messages (`KnowledgeBaseCreated`, `AnswerGenerated`) use Spring AMQP's default delivery mode, which is also persistent.
 
-**What Docker Compose provides** (confirmed in `docker-compose.yaml` and with a separate Compose project running the same `rabbitmq:3-management` service):
+**What Docker Compose provides** (`docker-compose.yaml`):
 
-- The `rabbitmq` service mounts no named volume. The image declares `VOLUME /var/lib/rabbitmq`, so Docker attaches an **anonymous volume**. The declared `rabbitmq_data` volume is not mounted by any service.
-- The service has no fixed `hostname`, so the node name is `rabbit@<container id>`. RabbitMQ keeps its data in a per-node directory under `/var/lib/rabbitmq/mnesia/`.
+- The `rabbitmq` service has a fixed `hostname: rabbitmq`, so the node name is always `rabbit@rabbitmq`. RabbitMQ keeps its data in a per-node directory, so a recreated container finds the data of its predecessor.
+- The data directory `/var/lib/rabbitmq` is on the named volume `rabbitmq_data` (`hexadocs_rabbitmq_data` for a checkout in a `HexaDocs` directory, see [Deployment](DEPLOYMENT.md#volumes)).
 
-| Operation | Container and node | Volume | Observed |
-|---|---|---|---|
-| `docker compose restart`, `stop` + `start` | Same container, same node name | Same anonymous volume | Node directory kept |
-| `docker compose up -d --force-recreate` (also any recreation caused by an image or configuration change) | New container, **new node name** | Same anonymous volume, reattached | The new node gets a new, empty directory next to the old one, which is left orphaned |
-| `docker compose down` + `up -d` | New container, **new node name** | **New** anonymous volume | The old volume is not removed by `down` (only by `down -v`), but it is not reattached |
+Verified in a separate Compose project with a durable queue and a message in `messages.dlq` (RabbitMQ 3.13):
 
-**Expected consequences, not yet verified empirically** (to be confirmed in #54):
+| Operation | Queues and messages |
+|---|---|
+| `docker compose restart`, `stop` + `start` | Kept |
+| `docker compose up -d --force-recreate` (also any recreation caused by an image or configuration change) | Kept |
+| `docker compose down` + `up -d` | Kept |
+| `docker compose down -v` | Removed (the volume is deleted) |
 
-- Durable queues and persistent messages survive a restart or stop/start of the same container.
-- After any recreation, the broker starts as a new, empty node. Messages in `messages.queue` and **dead-lettered messages in `messages.dlq` would then be lost** permanently.
-- An ingestion event that was already relayed but not yet consumed would be lost with the queue. Its outbox row is already marked published, so its job waits for [stall recovery](#stalled-job-recovery), which re-drives the current stage.
-- Pending outbox rows are not affected: they are stored in PostgreSQL (`paradedb_data` volume) and relayed once the broker is reachable again.
+Pending outbox rows are stored in PostgreSQL (`paradedb_data` volume) and are independent of the broker volume.
 
-Until #54 is resolved, inspect or replay `messages.dlq` **before** running `docker compose down` or anything that recreates the `rabbitmq` container.
+> **Warning:** a stack that ran before this setup keeps its queues and messages in an anonymous volume under another node name. The new container does not pick them up. Migrate them first: [Migrating RabbitMQ data from an anonymous volume](#migrating-rabbitmq-data-from-an-anonymous-volume).
+
+## Migrating RabbitMQ data from an anonymous volume
+
+Earlier Compose files mounted no named volume for `rabbitmq`. Docker attached an anonymous volume, and the node name was `rabbit@<container id>`. After switching to the current `docker-compose.yaml`, the new `rabbitmq` container starts with an empty `rabbitmq_data` volume and the node name `rabbit@rabbitmq`. The messages, notably those in `messages.dlq`, stay in the old volume. RabbitMQ 3.13 cannot rename a node (`rabbitmqctl rename_cluster_node` is a no-op), so a temporary broker on the old volume moves them over with a shovel. Do this once, **before** removing the old volume.
+
+1. **Before** updating the Compose file, with the old stack still running, note the old volume and node, and stop the application:
+   ```bash
+   docker inspect hexadocs-rabbitmq-1 --format '{{range .Mounts}}{{if eq .Destination "/var/lib/rabbitmq"}}{{.Name}}{{end}}{{end}}'
+   docker compose exec rabbitmq rabbitmqctl eval 'node().'
+   docker compose stop app
+   ```
+   The first command prints the volume name (a 64-character id), the second the node (`rabbit@<container id>`). The container name depends on the Compose project; `docker compose ps` lists it.
+2. Update to the current `docker-compose.yaml` and start the stack with `docker compose up -d`. Compose recreates `rabbitmq`, and the application declares `messages.queue` and `messages.dlq` with their current arguments. The old volume stays behind unused.
+3. Start a temporary broker on the old volume. It needs the old node's host name (the `<container id>` of step 1) and the Compose network (`<project>_default`, for example `hexadocs_default`):
+   ```bash
+   docker run -d --name rabbitmq-old -h <container id> --network hexadocs_default \
+     -v <old volume>:/var/lib/rabbitmq rabbitmq:3-management
+   docker exec rabbitmq-old rabbitmqctl list_queues name messages
+   docker exec rabbitmq-old rabbitmq-plugins enable rabbitmq_shovel
+   ```
+   Repeat the first command until the queue list appears (the broker takes a few seconds to start). It shows the messages that survived on the old node. Enable the plugin only after that.
+4. For each queue that still holds messages (at least `messages.dlq`, and `messages.queue` if it is not empty), move them into the new broker. The shovel stops when the queue is empty (`src-delete-after`):
+   ```bash
+   docker exec rabbitmq-old rabbitmqctl set_parameter shovel drain-dlq \
+     '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"messages.dlq","dest-protocol":"amqp091","dest-uri":"amqp://<RABBITMQ_USER>:<RABBITMQ_PASSWORD>@rabbitmq","dest-queue":"messages.dlq","src-delete-after":"queue-length"}'
+   ```
+   For the main queue, use `messages.queue` as `src-queue` and `dest-queue`, and another parameter name. The ingestion consumers are idempotent, so moved events are processed normally.
+5. Compare `docker compose exec rabbitmq rabbitmqctl list_queues name messages` (the new broker) with the list from step 3. Then remove the temporary broker and, once you no longer need it, the old volume (`docker rm -f rabbitmq-old`, `docker volume rm <old volume>`).
+
+If you do not need the old messages, skip steps 3 to 5. A lost ingestion event is re-driven by [stall recovery](#stalled-job-recovery), but a dropped dead-lettered message can no longer be replayed.
+
+Verified in a separate Compose project: two messages in `messages.dlq` on an old-style broker, drained with the shovel above into the new broker (the new `messages.dlq` held both messages afterwards, and the old one was empty).
 
 ## Queue migration for existing RabbitMQ data
 
 RabbitMQ cannot add dead-letter arguments to an existing queue. If `messages.queue` was created by an older HexaDocs version, the listener refuses to start: the queue declaration fails with `PRECONDITION_FAILED - inequivalent arg 'x-dead-letter-exchange'`, and the container stops because mismatched queues are fatal. It never consumes silently without dead-lettering.
 
-This applies only while the broker still holds that old queue, that is, after a restart or stop/start of the same `rabbitmq` container. A recreated container starts as a new node with an empty data directory ([above](#rabbitmq-message-persistence-and-container-lifecycle)), so it is expected not to have the old queue, and the application then declares it correctly. Run step 2 anyway: it shows whether the old queue is still there.
+This applies only while the broker still holds that old queue: its data survives restarts and recreation ([above](#rabbitmq-message-persistence-and-container-lifecycle)), so an existing `rabbitmq_data` volume keeps it. A broker that starts with empty data, for example after `down -v` or the move from an [anonymous volume](#migrating-rabbitmq-data-from-an-anonymous-volume), has no old queue, and the application then declares it correctly. Run step 2 anyway: it shows whether the old queue is still there.
 
 Recreate the queue once:
 
@@ -237,4 +266,4 @@ A job can stall when its next event is dead-lettered or lost. Every job state ch
 - Delivery is at-least-once; consumers rely on idempotency.
 - Dead-lettered messages are replayed manually only. There is no UI or REST endpoint for them.
 - Stall recovery cannot tell a slow, healthy stage from a lost event (see above). Receipt extraction has no recovery stage of its own and counts towards the `VECTOR_INDEXING` stage.
-- RabbitMQ data, including `messages.dlq`, is expected not to survive recreation of the `rabbitmq` container in the current Compose setup (not yet verified, [#54](https://github.com/hirannor/HexaDocs/issues/54)).
+- RabbitMQ data, including `messages.dlq`, survives every container lifecycle operation except `docker compose down -v`, which deletes the `rabbitmq_data` volume. The broker is a single node without clustering or replication.
