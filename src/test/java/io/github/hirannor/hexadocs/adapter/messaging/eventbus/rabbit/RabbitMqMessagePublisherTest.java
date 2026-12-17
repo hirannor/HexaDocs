@@ -4,6 +4,7 @@ import io.github.hirannor.hexadocs.application.chat.service.AnswerGenerated;
 import io.github.hirannor.hexadocs.application.chat.usecase.Answer;
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
@@ -71,6 +72,7 @@ class RabbitMqMessagePublisherTest {
                 DocumentTextExtractionFailed.class,
                 DocumentClassified.class,
                 DocumentClassificationFailed.class,
+                DocumentProcessingFailed.class,
                 DocumentVectorIndexed.class,
                 DocumentVectorIndexingFailed.class);
     }

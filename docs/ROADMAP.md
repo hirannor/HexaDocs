@@ -58,9 +58,10 @@ to enable specialized document processing.
 
 - [x] AI-powered document classification.
 - [x] Document type representation within the domain model.
-- [ ] Document-type-based processing strategies.
-- [ ] General document processing.
-- [ ] Receipt-specific document processing.
+- [x] Document-type-based processing strategies.
+- [x] General document processing.
+- [ ] Receipt-specific document processing. (The receipt branch exists. Until
+  structured extraction is added, it indexes receipts through the RAG pipeline.)
 - [ ] Support for additional document types in the future.
 
 ### Phase 3 – Structured Document Intelligence

@@ -3,6 +3,7 @@ package io.github.hirannor.hexadocs.application.ingestionpipeline;
 
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
@@ -29,8 +30,9 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
- * Orchestrates the ingestion pipeline: job start, text extraction, document classification, vector indexing. Every
- * event may be delivered more than once, so each handler is idempotent:
+ * Orchestrates the ingestion pipeline: job start, text extraction, document classification, then processing by
+ * document type ({@link DocumentProcessing}), which currently ends in vector indexing for every type. Every event may
+ * be delivered more than once, so each handler is idempotent:
  * <ul>
  *     <li>A document gets at most one ingestion job (also enforced by a database constraint).</li>
  *     <li>Every event for a finished (COMPLETED or FAILED) job is skipped, so a finished job is never re-run or
@@ -41,7 +43,11 @@ import java.util.function.Predicate;
  *     <li>Document classification does the same with the document type and {@link DocumentClassified}. After that, a
  *     duplicate {@link DocumentTextExtracted} is not re-run and a {@link DocumentClassificationFailed} from a
  *     duplicate run cannot fail the job. With the single, ordered queue consumer, the successful run's
- *     {@link DocumentVectorIndexed} is always handled before a failure from a later duplicate indexing run.</li>
+ *     {@link DocumentVectorIndexed} is always handled before a failure from a later duplicate processing or indexing
+ *     run.</li>
+ *     <li>{@link DocumentClassified} has no progress flag of its own: a redelivered or re-driven one re-runs
+ *     processing, which reads the document type from the document, so it takes the same branch and its indexing
+ *     replaces the document's vectors instead of appending.</li>
  *     <li>Events for a job that cannot be found are processed. Ingestion events are relayed through the outbox only
  *     after the producing transaction has committed, so this is a safe default rather than an expected case.</li>
  * </ul>
@@ -55,7 +61,7 @@ public class IngestionPipelineEventHandler {
     private final IngestionJobCompleting ingestionJobCompleting;
     private final IngestionJobFailing ingestionJobFailing;
     private final IngestionJobDisplaying ingestionJobDisplaying;
-    private final DocumentVectorIndexing documentVectorIndexing;
+    private final DocumentProcessing documentProcessing;
     private final DocumentTextExtracting document;
     private final DocumentClassifying documentClassifying;
 
@@ -63,14 +69,14 @@ public class IngestionPipelineEventHandler {
                                          final IngestionJobCompleting ingestionJobCompleting,
                                          final IngestionJobFailing ingestionJobFailing,
                                          final IngestionJobDisplaying ingestionJobDisplaying,
-                                         final DocumentVectorIndexing documentVectorIndexing,
+                                         final DocumentProcessing documentProcessing,
                                          final DocumentTextExtracting document,
                                          final DocumentClassifying documentClassifying) {
         this.ingestionJob = ingestionJob;
         this.ingestionJobCompleting = ingestionJobCompleting;
         this.ingestionJobFailing = ingestionJobFailing;
         this.ingestionJobDisplaying = ingestionJobDisplaying;
-        this.documentVectorIndexing = documentVectorIndexing;
+        this.documentProcessing = documentProcessing;
         this.document = document;
         this.documentClassifying = documentClassifying;
     }
@@ -109,8 +115,17 @@ public class IngestionPipelineEventHandler {
             return;
         }
 
-        documentVectorIndexing.index(
-                IndexDocument.issue(event.ingestionJobId(), event.knowledgeBaseId(), event.documentId()));
+        documentProcessing.process(
+                ProcessDocument.issue(event.ingestionJobId(), event.knowledgeBaseId(), event.documentId()));
+    }
+
+    @EventListener
+    void handle(final DocumentProcessingFailed event) {
+        if (isSkipped(event, event.ingestionJobId(), IngestionJob::isFinished)) {
+            return;
+        }
+
+        ingestionJobFailing.fail(FailIngestionJob.issue(event.ingestionJobId(), event.error()));
     }
 
     @EventListener

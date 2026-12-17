@@ -2,15 +2,16 @@ package io.github.hirannor.hexadocs.application.ingestionpipeline;
 
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
 import io.github.hirannor.hexadocs.application.document.usecase.ClassifyDocument;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentClassifying;
+import io.github.hirannor.hexadocs.application.document.usecase.DocumentProcessing;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentTextExtracting;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
-import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexing;
-import io.github.hirannor.hexadocs.application.document.usecase.IndexDocument;
+import io.github.hirannor.hexadocs.application.document.usecase.ProcessDocument;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestionJob;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
@@ -52,7 +53,7 @@ class IngestionPipelineEventHandlerTest {
     private IngestionJobCompleting completing;
     private IngestionJobFailing failing;
     private IngestionJobDisplaying displaying;
-    private DocumentVectorIndexing indexing;
+    private DocumentProcessing processing;
     private DocumentTextExtracting extracting;
     private DocumentClassifying classifying;
     private IngestionPipelineEventHandler handler;
@@ -63,10 +64,10 @@ class IngestionPipelineEventHandlerTest {
         completing = mock(IngestionJobCompleting.class);
         failing = mock(IngestionJobFailing.class);
         displaying = mock(IngestionJobDisplaying.class);
-        indexing = mock(DocumentVectorIndexing.class);
+        processing = mock(DocumentProcessing.class);
         extracting = mock(DocumentTextExtracting.class);
         classifying = mock(DocumentClassifying.class);
-        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, indexing, extracting,
+        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, processing, extracting,
                 classifying);
     }
 
@@ -88,10 +89,11 @@ class IngestionPipelineEventHandlerTest {
         handler.handle(DocumentTextExtractionFailed.record(jobId, "boom"));
         handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentClassificationFailed.record(jobId, "boom"));
+        handler.handle(DocumentProcessingFailed.record(jobId, "boom"));
         handler.handle(DocumentVectorIndexed.record(jobId, documentId, knowledgeBaseId, 3));
         handler.handle(DocumentVectorIndexingFailed.record(jobId, "boom"));
 
-        verifyNoInteractions(extracting, classifying, indexing, completing, failing);
+        verifyNoInteractions(extracting, classifying, processing, completing, failing);
     }
 
     @Test
@@ -101,12 +103,13 @@ class IngestionPipelineEventHandlerTest {
         handler.handle(IngestionJobStarted.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentTextExtractionFailed.record(jobId, "boom"));
         handler.handle(DocumentClassificationFailed.record(jobId, "boom"));
+        handler.handle(DocumentProcessingFailed.record(jobId, "boom"));
         handler.handle(DocumentVectorIndexed.record(jobId, documentId, knowledgeBaseId, 3));
         handler.handle(DocumentVectorIndexingFailed.record(jobId, "boom"));
 
         verify(extracting).extract(any());
         verify(completing).complete(jobId);
-        verify(failing, times(3)).fail(any());
+        verify(failing, times(4)).fail(any());
     }
 
     @Test
@@ -120,20 +123,32 @@ class IngestionPipelineEventHandlerTest {
         assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
         assertThat(command.getValue().documentId()).isEqualTo(documentId);
         assertThat(command.getValue().knowledgeBaseId()).isEqualTo(knowledgeBaseId);
-        verifyNoInteractions(indexing);
+        verifyNoInteractions(processing);
     }
 
     @Test
-    void documentClassifiedStartsIndexing() {
+    void documentClassifiedStartsProcessingByDocumentType() {
         givenJob(JobStatus.RUNNING, true, true);
 
         handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
 
-        final ArgumentCaptor<IndexDocument> command = ArgumentCaptor.forClass(IndexDocument.class);
-        verify(indexing).index(command.capture());
+        final ArgumentCaptor<ProcessDocument> command = ArgumentCaptor.forClass(ProcessDocument.class);
+        verify(processing).process(command.capture());
         assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
         assertThat(command.getValue().documentId()).isEqualTo(documentId);
         assertThat(command.getValue().knowledgeBaseId()).isEqualTo(knowledgeBaseId);
+    }
+
+    @Test
+    void processingFailureFailsTheJobWithItsError() {
+        givenJob(JobStatus.RUNNING, true, true);
+
+        handler.handle(DocumentProcessingFailed.record(jobId, "Document not found"));
+
+        final ArgumentCaptor<FailIngestionJob> command = ArgumentCaptor.forClass(FailIngestionJob.class);
+        verify(failing).fail(command.capture());
+        assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
+        assertThat(command.getValue().error()).isEqualTo("Document not found");
     }
 
     @Test
@@ -185,13 +200,13 @@ class IngestionPipelineEventHandlerTest {
     }
 
     @Test
-    void indexingIsRetriedOnRedeliveredDocumentClassifiedWhileRunning() {
+    void processingIsRetriedOnRedeliveredDocumentClassifiedWhileRunning() {
         givenJob(JobStatus.RUNNING, true, true);
 
         handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
 
-        verify(indexing, times(2)).index(any());
+        verify(processing, times(2)).process(any());
     }
 
     @Test

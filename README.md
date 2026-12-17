@@ -30,7 +30,8 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Hybrid text extraction using Apache PDFBox and Tesseract OCR
 - Page-level OCR fallback for missing or corrupted text layers
 - Text extractor selected by the document's recorded media type (a PDF extractor for `application/pdf` and an image extractor for `image/jpeg` and `image/png`), with OCR provided by one shared component
-- AI document classification after text extraction: the chat model classifies each document as `GENERAL` or `RECEIPT` from its extracted text, and the type is recorded on the document (`HEX_DOCUMENTS.DOCUMENT_TYPE`). Invalid or uncertain model output falls back to `GENERAL`. Every document is still chunked and indexed as before
+- AI document classification after text extraction: the chat model classifies each document as `GENERAL` or `RECEIPT` from its extracted text, and the type is recorded on the document (`HEX_DOCUMENTS.DOCUMENT_TYPE`). Invalid or uncertain model output falls back to `GENERAL`
+- Processing selected by document type: one processing strategy per type. `GENERAL` documents are chunked and indexed as before. `RECEIPT` documents take a separate receipt branch, which for now also indexes them, so receipts stay searchable in chat. There is no structured receipt extraction yet
 - NLP-based semantic chunking
 - Token-aware chunk sizing and overlap
 - Asynchronous document processing
@@ -331,6 +332,9 @@ Text Normalization            ── commits page texts + progress + DocumentTex
 Document Classification       ── chat model call outside any transaction, then commits
                                  document type (GENERAL | RECEIPT) + progress + DocumentClassified (outbox)
     ⇣
+Processing by Document Type   ── strategy selected by the recorded document type:
+                                 GENERAL → indexing below; RECEIPT → receipt branch, which also indexes below
+    ↓
 Semantic Chunking
     ↓
 Embedding Generation
@@ -344,7 +348,7 @@ Job COMPLETED
 ⇣  event relayed from the outbox to RabbitMQ (publisher confirms) and consumed by the next stage
 ```
 
-Every document type continues to chunking and indexing; processing by document type is not implemented yet. A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`, including document classification when the chat model cannot be reached. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
+Every document type has exactly one processing strategy, checked at startup. Both current strategies end in chunking and indexing; the receipt branch is where structured receipt extraction is to be added. If the strategy cannot be selected or run (for example, the document no longer exists), `DocumentProcessingFailed` fails the job. A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`, including document classification when the chat model cannot be reached. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
 
 ### Question Answering
 
@@ -672,7 +676,7 @@ flowchart LR
 
 | Messages | Delivery |
 |---|---|
-| `DocumentRegistered`, `IngestionJobStarted`, `DocumentTextExtracted`, `DocumentTextExtractionFailed`, `DocumentClassified`, `DocumentClassificationFailed`, `DocumentVectorIndexed`, `DocumentVectorIndexingFailed` | Transactional outbox |
+| `DocumentRegistered`, `IngestionJobStarted`, `DocumentTextExtracted`, `DocumentTextExtractionFailed`, `DocumentClassified`, `DocumentClassificationFailed`, `DocumentProcessingFailed`, `DocumentVectorIndexed`, `DocumentVectorIndexingFailed` | Transactional outbox |
 | `KnowledgeBaseCreated`, `AnswerGenerated` | Sent directly to RabbitMQ, as before |
 
 A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROUTED`, as well as to the trusted packages in `RabbitMqMessagingConfiguration.messageConverter()`.
@@ -695,6 +699,7 @@ A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROU
 | Job start | One transaction: `HEX_INGESTION_JOBS` row and `IngestionJobStarted` |
 | Text extraction | Loading the file, PDF parsing and OCR run outside any transaction. Then one short transaction writes the page texts (`HEX_DOCUMENT_TEXTS`), the job's text-extraction progress and `DocumentTextExtracted`. If it fails, all three roll back, and `DocumentTextExtractionFailed` is written afterwards in its own transaction. |
 | Document classification | Loading the page texts and the chat model call run outside any transaction. Then one short transaction locks the job row and rechecks it: if the job is finished or already classified, the result is late or a duplicate and is discarded without changes or events. Otherwise it writes the document type, the job's classification progress and `DocumentClassified`. If it fails, all three roll back, and `DocumentClassificationFailed` is written afterwards in its own transaction. |
+| Processing by document type | Reading the document and selecting the strategy write nothing, so they need no transaction. The strategy runs in the same consumer call. If selection fails, `DocumentProcessingFailed` is written in its own short transaction. |
 | Vector indexing | Chunking, embedding and vector writes run outside any transaction. Re-indexing is idempotent (deterministic vector ids, obsolete chunks removed), so a crash before the event is stored simply re-runs indexing on redelivery. `DocumentVectorIndexed` / `DocumentVectorIndexingFailed` are written in their own short transaction. |
 | Complete / fail | One transaction updating the job, loaded with a row lock |
 | Stall recovery | One transaction per batch: claims stalled jobs with `FOR UPDATE SKIP LOCKED`, and for each job writes the recovery attempt (or the failure) together with the re-drive event |
@@ -964,7 +969,7 @@ SELECT NAME, MEDIA_TYPE, DOCUMENT_TYPE FROM HEX_DOCUMENTS ORDER BY CREATED_AT DE
 ## ⚠️ Limitations
 
 - Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
-- Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type is recorded but not yet used for processing, shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
+- Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type selects the processing strategy, but both strategies currently index the document the same way, and the type is not shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.
@@ -987,7 +992,7 @@ acting on information contained within documents.
 
 Future development focuses on:
 
-- Document-type-based specialized processing on top of the existing classification.
+- Receipt-specific processing in the receipt branch of the document-type routing.
 - Structured information extraction from receipts and invoices.
 - Financial analytics and reporting.
 - AI tool calling and Model Context Protocol (MCP) integration.

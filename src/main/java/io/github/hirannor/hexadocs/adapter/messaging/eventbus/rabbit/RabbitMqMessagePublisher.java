@@ -2,6 +2,7 @@ package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
@@ -46,6 +47,7 @@ class RabbitMqMessagePublisher implements MessagePublisher {
             DocumentTextExtractionFailed.class,
             DocumentClassified.class,
             DocumentClassificationFailed.class,
+            DocumentProcessingFailed.class,
             DocumentVectorIndexed.class,
             DocumentVectorIndexingFailed.class
     );
