@@ -98,73 +98,14 @@ class IngestionJobServiceTest {
     }
 
     @Test
-    void markTextExtractedSavesOnlyOnFirstCall() {
-        final IngestionJob running = job(JobStatus.RUNNING, null);
-        when(ingestionJobs.findByIdForUpdate(running.id())).thenReturn(Optional.of(running));
-
-        service.markTextExtracted(running.id());
-        service.markTextExtracted(running.id());
-
-        assertThat(running.textExtracted()).isTrue();
-        verify(ingestionJobs).save(running);
-    }
-
-    @Test
-    void markDocumentClassifiedRecordsAndSavesOnlyOnFirstCall() {
-        final IngestionJob extracted = job(JobStatus.RUNNING, null, true, false);
-        when(ingestionJobs.findByIdForUpdate(extracted.id())).thenReturn(Optional.of(extracted));
-
-        assertThat(service.markDocumentClassified(extracted.id())).isTrue();
-        assertThat(service.markDocumentClassified(extracted.id())).isFalse();
-
-        assertThat(extracted.documentClassified()).isTrue();
-        verify(ingestionJobs, times(2)).findByIdForUpdate(extracted.id());
-        verify(ingestionJobs).save(extracted);
-    }
-
-    @Test
-    void markDocumentClassifiedRejectsResultForAlreadyClassifiedJob() {
-        // A concurrent run committed its classification first; this run's result must not be applied.
-        final IngestionJob classified = job(JobStatus.RUNNING, null, true, true);
-        when(ingestionJobs.findByIdForUpdate(classified.id())).thenReturn(Optional.of(classified));
-
-        assertThat(service.markDocumentClassified(classified.id())).isFalse();
-
-        assertThat(classified.updatedAt()).isEqualTo(UPDATED_AT);
-        verify(ingestionJobs, never()).save(any());
-    }
-
-    @Test
-    void markDocumentClassifiedRejectsResultForFinishedJob() {
-        final IngestionJob failed = job(JobStatus.FAILED, "Ingestion stalled", true, false);
-        when(ingestionJobs.findByIdForUpdate(failed.id())).thenReturn(Optional.of(failed));
-
-        assertThat(service.markDocumentClassified(failed.id())).isFalse();
-
-        assertThat(failed.documentClassified()).isFalse();
-        assertThat(failed.status()).isEqualTo(JobStatus.FAILED);
-        verify(ingestionJobs, never()).save(any());
-    }
-
-    @Test
-    void markDocumentClassifiedOfUnknownJobThrows() {
-        final IngestionJobId unknown = IngestionJobId.generate();
-        when(ingestionJobs.findByIdForUpdate(unknown)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.markDocumentClassified(unknown)).isInstanceOf(IllegalStateException.class);
-        verify(ingestionJobs, never()).save(any());
-    }
-
-    @Test
     void stateChangesLoadTheJobWithARowLock() {
         final IngestionJob running = job(JobStatus.RUNNING, null);
         when(ingestionJobs.findByIdForUpdate(running.id())).thenReturn(Optional.of(running));
 
-        service.markTextExtracted(running.id());
         service.complete(running.id());
         service.fail(FailIngestionJob.issue(running.id(), "late failure"));
 
-        verify(ingestionJobs, times(3)).findByIdForUpdate(running.id());
+        verify(ingestionJobs, times(2)).findByIdForUpdate(running.id());
         verify(ingestionJobs, never()).findById(any());
         assertThat(running.status()).isEqualTo(JobStatus.COMPLETED);
         assertThat(running.error()).isNull();

@@ -14,5 +14,6 @@
     <include file="/adapter/persistence/ddl/1.0.0/008-add-ingestion-job-document-unique.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/009-add-ingestion-job-text-extracted.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/010-create-outbox-messages.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/011-create-receipts.xml"/>
 
 </databaseChangeLog>

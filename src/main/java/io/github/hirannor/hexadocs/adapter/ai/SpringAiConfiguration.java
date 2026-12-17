@@ -46,6 +46,8 @@ public class SpringAiConfiguration {
             LOGGER.info("Query rewriter: provider={}, model={}", chatProvider, properties.queryRewriter().model());
             LOGGER.info("Document classifier: provider={}, model={}, maxInputCharacters={}", chatProvider,
                     properties.documentClassifier().model(), properties.documentClassifier().maxInputCharacters());
+            LOGGER.info("Receipt extractor: provider={}, model={}, maxInputCharacters={}", chatProvider,
+                    properties.receiptExtractor().model(), properties.receiptExtractor().maxInputCharacters());
             LOGGER.info("Embedding: provider={}, model={}, implementation={}", embeddingProvider, properties.embedding().model(), embeddingModel.getClass().getSimpleName());
             LOGGER.info("Retrieval: topK={}, similarityThreshold={}", properties.chat().retrieval().topK(), properties.chat().retrieval().similarityThreshold());
         };

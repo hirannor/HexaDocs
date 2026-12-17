@@ -47,6 +47,12 @@
             <column name="DOCUMENT_CLASSIFIED" type="BOOLEAN">
                 <constraints nullable="false"/>
             </column>
+
+            <!-- Set once a document type's structured data (for example a receipt) has been stored, so duplicate
+                 extraction runs and their failures are ignored. Initialized by the domain; no database default. -->
+            <column name="STRUCTURED_DATA_STORED" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
         </createTable>
 
         <createIndex tableName="HEX_INGESTION_JOBS"

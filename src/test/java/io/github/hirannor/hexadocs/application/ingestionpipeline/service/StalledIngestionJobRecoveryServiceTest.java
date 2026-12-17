@@ -1,7 +1,7 @@
 package io.github.hirannor.hexadocs.application.ingestionpipeline.service;
 
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;

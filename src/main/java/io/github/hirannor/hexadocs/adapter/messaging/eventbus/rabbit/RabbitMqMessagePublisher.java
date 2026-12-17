@@ -1,12 +1,15 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
-import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtractionFailed;
+import io.github.hirannor.hexadocs.application.document.service.indexing.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.processing.DocumentProcessingFailed;
+import io.github.hirannor.hexadocs.application.document.service.processing.ReceiptProcessingRequested;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
+import io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtracted;
+import io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtractionFailed;
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobStarted;
 import io.github.hirannor.hexadocs.infrastructure.messaging.Message;
@@ -48,6 +51,9 @@ class RabbitMqMessagePublisher implements MessagePublisher {
             DocumentClassified.class,
             DocumentClassificationFailed.class,
             DocumentProcessingFailed.class,
+            ReceiptProcessingRequested.class,
+            ReceiptExtracted.class,
+            ReceiptExtractionFailed.class,
             DocumentVectorIndexed.class,
             DocumentVectorIndexingFailed.class
     );

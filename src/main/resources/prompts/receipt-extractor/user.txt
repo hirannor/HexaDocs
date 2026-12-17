@@ -1,0 +1,5 @@
+<receipt>
+%s
+</receipt>
+
+%s

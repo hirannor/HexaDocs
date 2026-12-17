@@ -2,12 +2,12 @@ package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
 import io.github.hirannor.hexadocs.application.chat.service.AnswerGenerated;
 import io.github.hirannor.hexadocs.application.chat.usecase.Answer;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
-import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtractionFailed;
+import io.github.hirannor.hexadocs.application.document.service.indexing.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.processing.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
 import io.github.hirannor.hexadocs.domain.conversation.ConversationId;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
@@ -73,6 +73,9 @@ class RabbitMqMessagePublisherTest {
                 DocumentClassified.class,
                 DocumentClassificationFailed.class,
                 DocumentProcessingFailed.class,
+                io.github.hirannor.hexadocs.application.document.service.processing.ReceiptProcessingRequested.class,
+                io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtracted.class,
+                io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtractionFailed.class,
                 DocumentVectorIndexed.class,
                 DocumentVectorIndexingFailed.class);
     }

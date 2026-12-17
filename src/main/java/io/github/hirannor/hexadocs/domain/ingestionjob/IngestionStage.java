@@ -17,7 +17,9 @@ public enum IngestionStage {
      */
     DOCUMENT_CLASSIFICATION,
     /**
-     * The document has been classified, and the vector index has not been built yet.
+     * The document has been classified and is processed by its document type: structured data extraction where the
+     * type has one (for example receipts), then vector indexing unless that type's indexing is disabled. Re-driven
+     * with the classification's success event, so the job needs no knowledge of the document type.
      */
     VECTOR_INDEXING
 }

@@ -31,7 +31,8 @@ HexaDocs is designed around clean architecture principles, strong domain modelin
 - Page-level OCR fallback for missing or corrupted text layers
 - Text extractor selected by the document's recorded media type (a PDF extractor for `application/pdf` and an image extractor for `image/jpeg` and `image/png`), with OCR provided by one shared component
 - AI document classification after text extraction: the chat model classifies each document as `GENERAL` or `RECEIPT` from its extracted text, and the type is recorded on the document (`HEX_DOCUMENTS.DOCUMENT_TYPE`). Invalid or uncertain model output falls back to `GENERAL`
-- Processing selected by document type: one processing strategy per type. `GENERAL` documents are chunked and indexed as before. `RECEIPT` documents take a separate receipt branch, which for now also indexes them, so receipts stay searchable in chat. There is no structured receipt extraction yet
+- Processing selected by document type: one processing strategy per type. `GENERAL` documents are chunked and indexed as before. `RECEIPT` documents take a separate receipt branch
+- Structured receipt extraction: the chat model copies a receipt's printed values (merchant, purchase date and time, currency, line items with quantity, unit price, discount and line total, adjustments, taxes and the total) into relational tables (`HEX_RECEIPTS` and its item, adjustment and tax tables). Values that are not printed stay empty; nothing is calculated. Receipts are then also indexed for chat, unless `RECEIPT_INDEXING_ENABLED=false`
 - NLP-based semantic chunking
 - Token-aware chunk sizing and overlap
 - Asynchronous document processing
@@ -249,14 +250,14 @@ flowchart TB
 
 ## 🤖 AI Models
 
-HexaDocs supports interchangeable AI providers through Spring AI. Answer generation, query rewriting and document classification share the configured chat provider, while embedding generation can use an independent provider.
+HexaDocs supports interchangeable AI providers through Spring AI. Answer generation, query rewriting, document classification and receipt extraction share the configured chat provider, while embedding generation can use an independent provider.
 
-| Provider | Answer generation | Query rewriting | Document classification | Embeddings |
-|---|---|---|---|---|
-| Ollama | Supported | Supported | Supported | Supported |
-| OpenAI | Supported | Supported | Supported | Supported |
+| Provider | Answer generation | Query rewriting | Document classification | Receipt extraction | Embeddings |
+|---|---|---|---|---|---|
+| Ollama | Supported | Supported | Supported | Supported | Supported |
+| OpenAI | Supported | Supported | Supported | Supported | Supported |
 
-Document classification uses the chat model unless `DOCUMENT_CLASSIFIER_MODEL` names another one (see [Document Classification](#document-classification)).
+Document classification and receipt extraction use the chat model unless `DOCUMENT_CLASSIFIER_MODEL` or `RECEIPT_EXTRACTOR_MODEL` names another one (see [Document Classification](#document-classification) and [Receipt Extraction](#receipt-extraction)).
 
 ### Local configuration (recommended)
 
@@ -333,7 +334,11 @@ Document Classification       ── chat model call outside any transaction, th
                                  document type (GENERAL | RECEIPT) + progress + DocumentClassified (outbox)
     ⇣
 Processing by Document Type   ── strategy selected by the recorded document type:
-                                 GENERAL → indexing below; RECEIPT → receipt branch, which also indexes below
+                                 GENERAL → indexing below; RECEIPT → receipt branch:
+    ⇣                              ReceiptProcessingRequested (outbox)
+  Receipt Extraction (RECEIPT)  ── chat model call outside any transaction, then commits
+    ⇣                              receipt rows + progress + ReceiptExtracted (outbox);
+                                   then indexing below, or Job COMPLETED when RECEIPT_INDEXING_ENABLED=false
     ↓
 Semantic Chunking
     ↓
@@ -348,7 +353,7 @@ Job COMPLETED
 ⇣  event relayed from the outbox to RabbitMQ (publisher confirms) and consumed by the next stage
 ```
 
-Every document type has exactly one processing strategy, checked at startup. Both current strategies end in chunking and indexing; the receipt branch is where structured receipt extraction is to be added. If the strategy cannot be selected or run (for example, the document no longer exists), `DocumentProcessingFailed` fails the job. A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`, including document classification when the chat model cannot be reached. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
+Every document type has exactly one processing strategy, checked at startup. A receipt's job completes only after its structured data is stored. If receipt extraction fails (for example the model output is not valid receipt JSON, or neither line items nor a total are printed), `ReceiptExtractionFailed` fails the job with that error. If the strategy cannot be selected or run (for example, the document no longer exists), `DocumentProcessingFailed` fails the job. A failing stage commits a `…Failed` event instead, and the job ends as `FAILED`, including document classification when the chat model cannot be reached. A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress. See [Event Delivery](#-event-delivery) for the outbox, its transaction boundaries, delivery guarantees, dead-lettering and recovery.
 
 ### Question Answering
 
@@ -598,6 +603,20 @@ COMMIT;
 
 An unfinished job whose text was already extracted is then re-driven through classification by stall recovery.
 
+Structured receipt extraction added `STRUCTURED_DATA_STORED` to `HEX_INGESTION_JOBS` (`003-create-ingestion-jobs.xml`) and new tables (`011-create-receipts.xml`, created by Liquibase on the next start). Existing jobs have no stored structured data:
+
+```sql
+BEGIN;
+ALTER TABLE HEX_INGESTION_JOBS ADD COLUMN STRUCTURED_DATA_STORED BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE HEX_INGESTION_JOBS ALTER COLUMN STRUCTURED_DATA_STORED DROP DEFAULT;
+UPDATE DATABASECHANGELOG SET MD5SUM = NULL
+WHERE ID = '003-create-ingestion-jobs' AND AUTHOR = 'hirannor'
+  AND FILENAME = 'adapter/persistence/ddl/1.0.0/003-create-ingestion-jobs.xml';
+COMMIT;
+```
+
+The same release moved the document pipeline's events into stage packages, which changes their type names in messages. Let running ingestion jobs finish before upgrading: messages still queued or in the outbox under the old names are dead-lettered, and their jobs wait for stall recovery to re-drive them.
+
 Once HexaDocs is released, applied changesets become immutable and schema changes are added as new changesets.
 
 ---
@@ -699,7 +718,8 @@ A new ingestion event type must be added to `RabbitMqMessagePublisher.OUTBOX_ROU
 | Job start | One transaction: `HEX_INGESTION_JOBS` row and `IngestionJobStarted` |
 | Text extraction | Loading the file, PDF parsing and OCR run outside any transaction. Then one short transaction writes the page texts (`HEX_DOCUMENT_TEXTS`), the job's text-extraction progress and `DocumentTextExtracted`. If it fails, all three roll back, and `DocumentTextExtractionFailed` is written afterwards in its own transaction. |
 | Document classification | Loading the page texts and the chat model call run outside any transaction. Then one short transaction locks the job row and rechecks it: if the job is finished or already classified, the result is late or a duplicate and is discarded without changes or events. Otherwise it writes the document type, the job's classification progress and `DocumentClassified`. If it fails, all three roll back, and `DocumentClassificationFailed` is written afterwards in its own transaction. |
-| Processing by document type | Reading the document and selecting the strategy write nothing, so they need no transaction. The strategy runs in the same consumer call. If selection fails, `DocumentProcessingFailed` is written in its own short transaction. |
+| Processing by document type | Reading the document and selecting the strategy write nothing, so they need no transaction. The strategy runs in the same consumer call. If selection fails, `DocumentProcessingFailed` is written in its own short transaction. The receipt strategy only writes `ReceiptProcessingRequested`, in its own short transaction. |
+| Receipt extraction | The job is read first: a finished job is skipped, and a job whose receipt is already stored publishes `ReceiptExtracted` again without a model call. Otherwise loading the page texts and the chat model call run outside any transaction. Then one short transaction locks the job row and rechecks it: if the job is finished or its structured data is already stored, the result is discarded without changes or events. Otherwise it writes the receipt rows, the job's progress and `ReceiptExtracted`. If it fails, all of them roll back, and `ReceiptExtractionFailed` is written afterwards in its own transaction. |
 | Vector indexing | Chunking, embedding and vector writes run outside any transaction. Re-indexing is idempotent (deterministic vector ids, obsolete chunks removed), so a crash before the event is stored simply re-runs indexing on redelivery. `DocumentVectorIndexed` / `DocumentVectorIndexingFailed` are written in their own short transaction. |
 | Complete / fail | One transaction updating the job, loaded with a row lock |
 | Stall recovery | One transaction per batch: claims stalled jobs with `FOR UPDATE SKIP LOCKED`, and for each job writes the recovery attempt (or the failure) together with the re-drive event |
@@ -762,7 +782,7 @@ A job can stall when its next event is dead-lettered or lost. Every job state ch
   | `JOB_START` | `PENDING` | The job is started (`IngestionJobStarted`) |
   | `TEXT_EXTRACTION` | `RUNNING`, text not extracted | `IngestionJobStarted` |
   | `DOCUMENT_CLASSIFICATION` | `RUNNING`, text extracted, document not classified | `DocumentTextExtracted` |
-  | `VECTOR_INDEXING` | `RUNNING`, document classified | `DocumentClassified` |
+  | `VECTOR_INDEXING` | `RUNNING`, document classified (for a receipt this includes its extraction) | `DocumentClassified` |
 
   The `RECOVERY_ATTEMPTS` increment, `UPDATED_AT` and the outbox row are written in one transaction. The attempt counts as activity, so the job is re-driven again only after another full threshold without progress.
 - **Failure.** A job that is still stalled after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives becomes `FAILED` with `Ingestion stalled at stage <stage> after <n> recovery attempts`. No new events are introduced.
@@ -964,12 +984,32 @@ SELECT NAME, MEDIA_TYPE, DOCUMENT_TYPE FROM HEX_DOCUMENTS ORDER BY CREATED_AT DE
 | `DOCUMENT_CLASSIFIER_MAX_TOKENS` | `8` | Output token limit; the answer is a single word |
 | `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` | `4000` | Leading characters of the extracted text sent to the model |
 
+### Receipt Extraction
+
+A document classified as `RECEIPT` gets one more call to the chat provider. The model receives the receipt's extracted text and a JSON schema, and must copy the printed values: merchant name, purchase date and time, currency (ISO 4217), line items (description, quantity, unit price, discount, line total), adjustments such as discounts or deposits, taxes, and the total. A value that is not printed is left empty; the model must not calculate. The output is parsed strictly: invalid JSON, an invalid date, time or currency code, a line item without a description, or a receipt with neither line items nor a total fails the job with that error. A receipt longer than `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` fails rather than being cut. The values can be checked with read-only SQL:
+
+```sql
+SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.CURRENCY_CODE, r.TOTAL_AMOUNT,
+       i.LINE_NUMBER, i.DESCRIPTION, i.QUANTITY, i.UNIT_PRICE, i.DISCOUNT_AMOUNT, i.LINE_TOTAL
+FROM HEX_RECEIPTS r LEFT JOIN HEX_RECEIPT_LINE_ITEMS i ON i.RECEIPT_ID = r.RECEIPT_ID
+ORDER BY r.CREATED_AT DESC, i.LINE_NUMBER;
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `RECEIPT_EXTRACTOR_MODEL` | `CHAT_MODEL` | Chat model used for extraction. Docker Compose pulls it through Ollama when it differs from the other chat models |
+| `RECEIPT_EXTRACTOR_TEMPERATURE` | `0.0` | Sampling temperature |
+| `RECEIPT_EXTRACTOR_MAX_TOKENS` | `2048` | Output token limit for the JSON answer |
+| `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` | `8000` | Longest receipt text sent to the model; longer receipts fail |
+| `RECEIPT_INDEXING_ENABLED` | `true` | Also index receipts for chat. When `false`, a receipt's job completes once its structured data is stored |
+
 ---
 
 ## ⚠️ Limitations
 
 - Document ingestion supports PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
-- Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type selects the processing strategy, but both strategies currently index the document the same way, and the type is not shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
+- Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type selects the processing strategy, and it is not shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
+- Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. Values are not validated or cross-checked against the total, products are not normalized or categorized, duplicate receipts are not detected, and the stored data cannot be reviewed or corrected yet. Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
 - OCR accuracy depends on document quality and available language data.
 - Complex tables, mathematical expressions, and document layouts may not be extracted perfectly.
 - AI-generated answers may be incomplete or inaccurate.

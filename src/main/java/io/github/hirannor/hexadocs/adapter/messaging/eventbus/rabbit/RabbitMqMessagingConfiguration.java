@@ -2,12 +2,14 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
 import io.github.hirannor.hexadocs.application.chat.service.AnswerGenerated;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtractionFailed;
+import io.github.hirannor.hexadocs.application.document.service.indexing.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.processing.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
+import io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtracted;
 import io.github.hirannor.hexadocs.domain.document.events.DocumentRegistered;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobStarted;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseCreated;
@@ -116,8 +118,10 @@ public class RabbitMqMessagingConfiguration {
                 DocumentTextExtractionFailed.class.getPackageName(),
                 DocumentClassified.class.getPackageName(),
                 DocumentClassificationFailed.class.getPackageName(),
+                DocumentProcessingFailed.class.getPackageName(),
                 DocumentVectorIndexed.class.getPackageName(),
-                DocumentVectorIndexingFailed.class.getPackageName()
+                DocumentVectorIndexingFailed.class.getPackageName(),
+                ReceiptExtracted.class.getPackageName()
         );
     }
 

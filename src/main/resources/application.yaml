@@ -143,6 +143,14 @@ adapter:
       max-tokens: ${DOCUMENT_CLASSIFIER_MAX_TOKENS:8}
       max-input-characters: ${DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS:4000}
 
+    # Copies the printed values of a RECEIPT document into structured data (JSON via Spring AI structured output).
+    receipt-extractor:
+      model: ${RECEIPT_EXTRACTOR_MODEL:${CHAT_MODEL:qwen2.5:14b}}
+      temperature: ${RECEIPT_EXTRACTOR_TEMPERATURE:0.0}
+      max-tokens: ${RECEIPT_EXTRACTOR_MAX_TOKENS:2048}
+      # A longer receipt text fails the extraction instead of being cut.
+      max-input-characters: ${RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS:8000}
+
   file: local-file-system-storage
   chunking: nlp
   extraction: hybrid-pdf-text-extractor
@@ -153,6 +161,11 @@ adapter:
 # Media types accepted on upload, detected from the file content (comma-separated).
 document:
   supported-media-types: ${DOCUMENT_SUPPORTED_MEDIA_TYPES:application/pdf,image/jpeg,image/png}
+
+receipt:
+  # Also index receipts for chat after their structured data is stored. When false, a receipt's job completes once its
+  # structured data is stored, and the receipt is not found by vector search.
+  indexing-enabled: ${RECEIPT_INDEXING_ENABLED:true}
 
 storage:
   local-file-system-path: ${DOCUMENT_STORAGE_PATH:/storage/documents}

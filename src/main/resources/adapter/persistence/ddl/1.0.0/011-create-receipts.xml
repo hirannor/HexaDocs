@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- Structured receipt data. Every value is copied from the printed receipt and is NULL when it is not printed;
+         nothing is calculated. Amounts are NUMERIC so sums and checks can be done exactly in SQL. -->
+    <changeSet id="011-create-receipts" author="hirannor">
+        <createTable tableName="HEX_RECEIPTS">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="RECEIPT_ID" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="UK_RECEIPT_RECEIPT_ID"/>
+            </column>
+
+            <!-- A document has at most one receipt. -->
+            <column name="DOCUMENT_ID" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="UK_RECEIPT_DOCUMENT"/>
+            </column>
+
+            <column name="KNOWLEDGE_BASE_ID" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="MERCHANT_NAME" type="TEXT"/>
+
+            <column name="PURCHASE_DATE" type="DATE"/>
+
+            <column name="PURCHASE_TIME" type="TIME"/>
+
+            <!-- ISO 4217 code -->
+            <column name="CURRENCY_CODE" type="VARCHAR(3)"/>
+
+            <column name="TOTAL_AMOUNT" type="NUMERIC(19,4)"/>
+
+            <column name="CREATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="HEX_RECEIPTS" indexName="IDX_RECEIPT_KB">
+            <column name="KNOWLEDGE_BASE_ID"/>
+        </createIndex>
+
+        <createSequence sequenceName="receipt_seq" startValue="1" incrementBy="5"/>
+
+        <createTable tableName="HEX_RECEIPT_LINE_ITEMS">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="RECEIPT_ID" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- 1-based position on the receipt -->
+            <column name="LINE_NUMBER" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="DESCRIPTION" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="QUANTITY" type="NUMERIC(19,4)"/>
+
+            <column name="UNIT_PRICE" type="NUMERIC(19,4)"/>
+
+            <column name="DISCOUNT_AMOUNT" type="NUMERIC(19,4)"/>
+
+            <column name="LINE_TOTAL" type="NUMERIC(19,4)"/>
+        </createTable>
+
+        <addUniqueConstraint tableName="HEX_RECEIPT_LINE_ITEMS" columnNames="RECEIPT_ID, LINE_NUMBER"
+                             constraintName="UK_RECEIPT_LINE_ITEM_LINE"/>
+
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPT_LINE_ITEMS" baseColumnNames="RECEIPT_ID"
+                                 referencedTableName="HEX_RECEIPTS" referencedColumnNames="RECEIPT_ID"
+                                 constraintName="FK_RECEIPT_LINE_ITEM_RECEIPT" onDelete="CASCADE"/>
+
+        <createSequence sequenceName="receipt_line_item_seq" startValue="1" incrementBy="5"/>
+
+        <createTable tableName="HEX_RECEIPT_ADJUSTMENTS">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="RECEIPT_ID" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LINE_NUMBER" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="DESCRIPTION" type="TEXT"/>
+
+            <!-- Sign as printed -->
+            <column name="AMOUNT" type="NUMERIC(19,4)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addUniqueConstraint tableName="HEX_RECEIPT_ADJUSTMENTS" columnNames="RECEIPT_ID, LINE_NUMBER"
+                             constraintName="UK_RECEIPT_ADJUSTMENT_LINE"/>
+
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPT_ADJUSTMENTS" baseColumnNames="RECEIPT_ID"
+                                 referencedTableName="HEX_RECEIPTS" referencedColumnNames="RECEIPT_ID"
+                                 constraintName="FK_RECEIPT_ADJUSTMENT_RECEIPT" onDelete="CASCADE"/>
+
+        <createSequence sequenceName="receipt_adjustment_seq" startValue="1" incrementBy="5"/>
+
+        <createTable tableName="HEX_RECEIPT_TAXES">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="RECEIPT_ID" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LINE_NUMBER" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="LABEL" type="TEXT"/>
+
+            <!-- Percent, for example 27.0000 -->
+            <column name="RATE" type="NUMERIC(7,4)"/>
+
+            <column name="AMOUNT" type="NUMERIC(19,4)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addUniqueConstraint tableName="HEX_RECEIPT_TAXES" columnNames="RECEIPT_ID, LINE_NUMBER"
+                             constraintName="UK_RECEIPT_TAX_LINE"/>
+
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPT_TAXES" baseColumnNames="RECEIPT_ID"
+                                 referencedTableName="HEX_RECEIPTS" referencedColumnNames="RECEIPT_ID"
+                                 constraintName="FK_RECEIPT_TAX_RECEIPT" onDelete="CASCADE"/>
+
+        <createSequence sequenceName="receipt_tax_seq" startValue="1" incrementBy="5"/>
+
+    </changeSet>
+</databaseChangeLog>

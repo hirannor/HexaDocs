@@ -17,12 +17,14 @@ public class IngestionJob extends AggregateRoot {
     private JobStatus status;
     private boolean textExtracted;
     private boolean documentClassified;
+    private boolean structuredDataStored;
     private Instant updatedAt;
     private int recoveryAttempts;
 
     IngestionJob(final IngestionJobId id, final DocumentId documentId, final KnowledgeBaseId knowledgeBaseId,
                  final JobStatus status, final String error, final boolean textExtracted,
-                 final boolean documentClassified, final Instant updatedAt, final int recoveryAttempts) {
+                 final boolean documentClassified, final boolean structuredDataStored, final Instant updatedAt,
+                 final int recoveryAttempts) {
         this.id = Objects.requireNonNull(id);
         this.documentId = Objects.requireNonNull(documentId);
         this.knowledgeBaseId = Objects.requireNonNull(knowledgeBaseId);
@@ -30,6 +32,7 @@ public class IngestionJob extends AggregateRoot {
         this.error = error;
         this.textExtracted = textExtracted;
         this.documentClassified = documentClassified;
+        this.structuredDataStored = structuredDataStored;
         this.updatedAt = Objects.requireNonNull(updatedAt);
 
         if (recoveryAttempts < 0) {
@@ -46,7 +49,8 @@ public class IngestionJob extends AggregateRoot {
     public static IngestionJob create(StartIngestionJob command) {
         return new IngestionJobBuilder().id(IngestionJobId.generate()).documentId(command.documentId())
                 .kbId(command.knowledgeBaseId()).status(JobStatus.PENDING).textExtracted(false)
-                .documentClassified(false).updatedAt(Instant.now()).recoveryAttempts(0).create();
+                .documentClassified(false).structuredDataStored(false).updatedAt(Instant.now()).recoveryAttempts(0)
+                .create();
     }
 
     public void start() {
@@ -63,31 +67,39 @@ public class IngestionJob extends AggregateRoot {
     /**
      * Records that text extraction succeeded, so a duplicate extraction run or its failure is ignored afterwards.
      * Idempotent, and a no-op for a finished job.
+     *
+     * @return {@code true} if the progress was recorded now; {@code false} if it was already recorded or the job is
+     * finished
      */
-    public void markTextExtracted() {
+    public boolean markTextExtracted() {
         if (isFinished()) {
-            return;
+            return false;
         }
 
         requireStarted();
 
         if (textExtracted) {
-            return;
+            return false;
         }
 
         textExtracted = true;
         touch();
+
+        return true;
     }
 
     /**
      * Records that document classification succeeded, so a duplicate classification run or its failure is ignored
-     * afterwards. Idempotent, and a no-op for a finished job.
+     * afterwards. Idempotent, and a no-op for a finished job. A caller applies its classification result only when
+     * this returns {@code true}, so a late or duplicate result never overwrites a committed one.
      *
+     * @return {@code true} if the progress was recorded now; {@code false} if it was already recorded or the job is
+     * finished
      * @throws IllegalStateException if the job has not started or its text has not been extracted
      */
-    public void markDocumentClassified() {
+    public boolean markDocumentClassified() {
         if (isFinished()) {
-            return;
+            return false;
         }
 
         requireStarted();
@@ -97,11 +109,43 @@ public class IngestionJob extends AggregateRoot {
         }
 
         if (documentClassified) {
-            return;
+            return false;
         }
 
         documentClassified = true;
         touch();
+
+        return true;
+    }
+
+    /**
+     * Records that the document's structured data (for example a receipt's values) has been stored, so a duplicate
+     * structured extraction run or its failure is ignored afterwards. Idempotent, and a no-op for a finished job. A
+     * caller stores its structured data only when this returns {@code true}.
+     *
+     * @return {@code true} if the progress was recorded now; {@code false} if it was already recorded or the job is
+     * finished
+     * @throws IllegalStateException if the job has not started or its document has not been classified
+     */
+    public boolean markStructuredDataStored() {
+        if (isFinished()) {
+            return false;
+        }
+
+        requireStarted();
+
+        if (!documentClassified) {
+            throw new IllegalStateException("Job document not classified: " + id);
+        }
+
+        if (structuredDataStored) {
+            return false;
+        }
+
+        structuredDataStored = true;
+        touch();
+
+        return true;
     }
 
     /**
@@ -220,6 +264,10 @@ public class IngestionJob extends AggregateRoot {
 
     public boolean documentClassified() {
         return documentClassified;
+    }
+
+    public boolean structuredDataStored() {
+        return structuredDataStored;
     }
 
     /**

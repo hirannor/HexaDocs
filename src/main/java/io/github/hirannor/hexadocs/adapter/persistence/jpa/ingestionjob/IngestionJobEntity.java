@@ -48,6 +48,10 @@ public class IngestionJobEntity {
             nullable = false)
     private boolean documentClassified;
 
+    @Column(name = "STRUCTURED_DATA_STORED",
+            nullable = false)
+    private boolean structuredDataStored;
+
     @Column(name = "CREATED_AT",
             nullable = false)
     private Instant createdAt;
@@ -125,6 +129,14 @@ public class IngestionJobEntity {
 
     public void setDocumentClassified(final boolean documentClassified) {
         this.documentClassified = documentClassified;
+    }
+
+    public boolean isStructuredDataStored() {
+        return structuredDataStored;
+    }
+
+    public void setStructuredDataStored(final boolean structuredDataStored) {
+        this.structuredDataStored = structuredDataStored;
     }
 
     public Instant createdAt() {

@@ -9,7 +9,7 @@ paths:
 
 # AI, retrieval, chunking and extraction adapters
 
-- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ChatPromptFactory` and `PromptProvider`.
+- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ReceiptExtractor`, `ChatPromptFactory` and `PromptProvider`.
 - Adding a prompt:
   1. Add a `.txt` file under `prompts/chat/`.
   2. Add a `PromptType` constant with Javadoc.
@@ -26,7 +26,11 @@ paths:
   - Its prompts live in `prompts/document-classifier/` (they are not chat prompts) and are registered as `PromptType.DOCUMENT_CLASSIFIER_*` in `ClasspathPromptProvider`. The user prompt has one `%s`: the leading `max-input-characters` of the text.
   - Parse strictly: only an exact `DocumentType` name (after stripping quotes, markdown, punctuation and `<think>` blocks) is accepted. Anything else is uncertain and returns `GENERAL`. Never catch model-call failures in the adapter: they must fail the stage.
   - A new `DocumentType` needs the enum constant, `DocumentTypeEntity` and both mappers, and a prompt update. The parser picks up new names automatically.
-- Some constants define behaviour: `NlpTextChunker` (250/40 tokens), `HybridPdfTextExtractor` (50 alphanumeric characters, 2% replacement ratio, 300 DPI), `DefaultContextBuilder` (8,000 characters) and `DocumentVectorIndexingService` (batch size 20). Changing them affects retrieval quality. Re-index and run the full R01–R07 regression in `docs/RAG-EVALUATION.md` afterwards. Changes in these adapters and prompts are on the ingestion, retrieval or answer path, so they meet the full-regression criterion in `CLAUDE.md` → Verification.
+- Receipt extraction (`SpringAiReceiptExtractor`, port `application/receipt/port/extraction/ReceiptExtractor`):
+  - Same wiring as the classifier: picked up by `SpringAiConfiguration`, settings `adapter.ai.receipt-extractor.*` (`RECEIPT_EXTRACTOR_*`), prompts in `prompts/receipt-extractor/` (`PromptType.RECEIPT_EXTRACTOR_*`). The user prompt has two `%s`: the receipt text, then the JSON format from `BeanOutputConverter`.
+  - The model only copies printed values and never calculates (financial calculations belong in SQL). Parse strictly into `ExtractedReceipt`: invalid JSON, dates, times, currency codes or incomplete entries throw, and a text over `max-input-characters` fails instead of being cut. Never catch model-call failures in the adapter.
+  - Verify prompt changes with the receipt samples (`samples/receipt_*.png`, plus a synthetic receipt with items, an item discount, a receipt discount and VAT) and read-only SQL against the receipt tables.
+- Some constants define behaviour: `NlpTextChunker` (250/40 tokens), `HybridPdfTextExtractor` (50 alphanumeric characters, 2% replacement ratio, 300 DPI), `DefaultContextBuilder` (8,000 characters) and `DocumentVectorIndexer` (batch size 20). Changing them affects retrieval quality. Re-index and run the full R01–R07 regression in `docs/RAG-EVALUATION.md` afterwards. Changes in these adapters and prompts are on the ingestion, retrieval or answer path, so they meet the full-regression criterion in `CLAUDE.md` → Verification.
 - Text extraction by media type:
   - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. `HybridPdfTextExtractor` (`application/pdf`) and `OcrImageTextExtractor` (`image/jpeg`, `image/png`) exist today.
   - OCR goes through `infrastructure/ocr/OcrEngine`, implemented once in `adapter/ocr/tesseract/` (Tesseract setup, thread-safe calls). Extractors never configure Tesseract themselves.
@@ -34,4 +38,4 @@ paths:
 - Planned (ROADMAP Phase 1–2):
   - Other media types get new `TextExtractor` implementations that declare their media types and use `OcrEngine`.
   - `HybridPdfTextExtractor` behaviour must not change.
-  - Processing by document type (for example receipt extraction) branches on `Document.documentType()` after `DocumentClassified`. It is not implemented yet: today every type continues to vector indexing.
+  - Processing by document type branches on `Document.documentType()` after `DocumentClassified` (`DocumentProcessingStrategy`); a new type gets its own strategy.
