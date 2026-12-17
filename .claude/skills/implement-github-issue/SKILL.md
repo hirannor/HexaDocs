@@ -35,6 +35,7 @@ Use `gh` from PATH. If it is missing from PATH (common in the tool shells), use 
    - Any unresolved hard blocker: stop and report. An open `Recommended after` item: warn and continue.
 3. Resolve open product or architecture questions (label `needs-decision`, or ambiguity in the issue) with the user via AskUserQuestion before planning.
 4. Read the relevant existing code and the applicable rules and skills (`add-pipeline-event`, `add-persistent-aggregate`, `add-outbound-adapter`).
+5. **Defect issues** (a `fix/` branch or a reported bug): diagnose with the `diagnosing-bugs` skill up to a confirmed hypothesis, within its Boundaries. Before plan approval that means read-only investigation, existing tests, non-destructive reproduction commands and scratchpad scripts only. No change to repository source or tests, not even temporarily; ask first if temporary instrumentation or a new failing test is needed. If the diagnosis is blocked or inconclusive, report the evidence and the blocker instead of retrying variations.
 
 ## 2. Branch
 1. `git status --porcelain` must be empty. Otherwise stop and ask the user.
@@ -43,7 +44,7 @@ Use `gh` from PATH. If it is missing from PATH (common in the tool shells), use 
 4. Use the branch name written in the issue (prefixes `feature/ fix/ refactor/ chore/ docs/ test/`). If it has none, derive `feature/<n>-<slug>` and say so.
 
 ## 3. Plan and approval
-Present a concise plan: scope, affected components and port boundaries, tests, risks, the documentation impact (the documents the change will make stale per `CLAUDE.md` → Documentation, or "none" with the reason), and whether the full R01–R07 regression applies. Use plan mode or ExitPlanMode. **Make no code changes before explicit approval.**
+Present a concise plan: scope, affected components and port boundaries, tests (the class or port each one exercises), for a defect the root cause and the regression test's seam (or the diagnosis blocker), risks including the merge risk (see step 7), the documentation impact (the documents the change will make stale per `CLAUDE.md` → Documentation, or "none" with the reason), and whether the full R01–R07 regression applies. Use plan mode or ExitPlanMode. **Make no code changes before explicit approval.**
 
 ## 4. Implementation
 - Approved scope only. Preserve existing behaviour (especially PDF ingestion) unless the issue requires a change.
@@ -54,7 +55,7 @@ Present a concise plan: scope, affected components and port boundaries, tests, r
 ## 5. Verification
 - Run targeted tests, then `mvnw.cmd verify`.
 - Apply the `CLAUDE.md` Verification section. The issue may add requirements (label `rag-regression`).
-- Review the full diff, including untracked files, for scope creep and secrets.
+- Review the full diff, including untracked files, for scope creep and secrets. Temporary diagnostic instrumentation and repro files are gone (`git grep -n "DEBUG-"` finds none).
 - Check every acceptance criterion and record the evidence.
 - Run the documentation check from `CLAUDE.md` → Verification and record its result: the documents updated, or "No documentation changes needed" with the reason.
 - Defects found but not fixed: list them as follow-up issue proposals for the PR and the completion report. Don't fix them in the issue's scope.
@@ -67,8 +68,9 @@ Present a concise plan: scope, affected components and port boundaries, tests, r
 
 ## 7. Pull request
 1. Check for an existing PR for the branch (`gh pr list --head <branch> --state all`). If one is open, update its body instead of creating another.
-2. Otherwise `gh pr create --base <default> --head <branch>` with the commit's conventional title. The body has a summary, `Refs #<n>` (never `Closes`/`Fixes`), the verification results including skipped checks, a documentation section (documents updated, or "No documentation changes needed" with the reason), defects found but not fixed as follow-up issue proposals, and the session's PR attribution line.
+2. Otherwise `gh pr create --base <default> --head <branch>` with the commit's conventional title. The body has a summary (for a defect, the confirmed root cause), `Refs #<n>` (never `Closes`/`Fixes`), a merge-risk line, the verification results including skipped checks, a documentation section (documents updated, or "No documentation changes needed" with the reason), defects found but not fixed as follow-up issue proposals, and the session's PR attribution line.
+   - **Merge risk:** whether the change is a one-way or a two-way door (can a revert undo it?) and its blast radius in a few words. One-way examples: an edited Liquibase changeset that needs local schema reconciliation, a moved event package, an embedding model or dimension change that needs re-indexing.
 3. Leave it open. Do not merge it, enable auto-merge, close the issue or delete the branch. Report the PR URL and stop.
 
 ## 8. Completion report
-Issue number and title · branch · implementation summary · changed files · documentation updates (or "No documentation changes needed" with the reason) · acceptance criteria results · test and verification results (including skipped checks) · commit hash · push status · PR URL and state (open, awaiting manual review) · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.
+Issue number and title · branch · implementation summary · changed files · documentation updates (or "No documentation changes needed" with the reason) · acceptance criteria results · test and verification results (including skipped checks) · merge risk · commit hash · push status · PR URL and state (open, awaiting manual review) · remaining risks · branch link `https://github.com/hirannor/HexaDocs/tree/<branch>`.

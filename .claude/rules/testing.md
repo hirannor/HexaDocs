@@ -16,3 +16,13 @@ These are recommendations, not existing patterns. Revisit them once real tests s
 - Ask before adding `@SpringBootTest` or Testcontainers. A full context needs Postgres/ParadeDB, RabbitMQ, Ollama and Tesseract.
 - Test fixtures for document ingestion: reuse `samples/hexadocs_rag_test.pdf` for PDF. Add small, synthetic, non-personal samples for new media or document types (for example JPEG/PNG receipts).
 - Run with `./mvnw verify`.
+
+## Test quality
+
+Adapted from the `tdd` skill in [mattpocock/skills](https://github.com/mattpocock/skills) (commit `61703f8`, MIT, Copyright (c) 2026 Matt Pocock).
+
+- Test behaviour through the public interface: the aggregate's methods, the use case, the port the adapter implements. A test that breaks on a refactoring without a behaviour change is coupled to implementation details.
+- Expected values come from an independent source (a literal, a worked example, the documented contract), never recomputed the way the code computes them.
+- A stub returns, throws or records only what the real collaborator can, for example the `true`/`false` contract of the `IngestionJob.mark…()` transitions or the exceptions a port's adapter actually throws.
+- Domain and application tests mock only outbound ports, domain repository interfaces and `infrastructure` abstractions (`MessagePublisher`). Prefer real aggregates, value objects and domain logic to mocks of them.
+- Adapter and infrastructure tests may mock technical or framework collaborators (`ChatClient`, `OcrEngine`, `RabbitTemplate`, Spring Data repositories) where running the real one needs infrastructure the unit tests don't have.

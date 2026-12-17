@@ -17,6 +17,7 @@ Single Maven module, base package `io.github.hirannor.hexadocs`.
 - Tests are plain unit tests (no Spring context, no database), for example `HybridPdfTextExtractorTest` (PDF extraction characterization, OCR engine mocked), `IngestionJobTest` and `ApplicationLayerArchitectureTest`. See `.claude/rules/testing.md`.
 - Build, CI, IDE setup, host Tesseract and schema reconciliation for humans: `docs/DEVELOPMENT.md`.
 - Backlog issue: `/implement-github-issue <number>` (manual only) runs analysis → branch → approved plan → implementation → verification → commit and push → pull request. It never merges the PR or closes the issue; the user reviews and merges manually. The `gh` CLI may be missing from PATH in the tool shells (`C:\Program Files\GitHub CLI\gh.exe`).
+- Hard bugs and performance regressions: the `diagnosing-bugs` skill (feedback loop → reproduce → hypotheses → fix with regression test). `implement-github-issue` runs it for defect issues before the plan, without repository changes until the plan is approved. Adapted from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, license in the skill folder).
 
 ## How to use these instructions
 - The patterns below describe how the code is written **today**. Follow them by default so new code matches.
