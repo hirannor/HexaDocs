@@ -25,7 +25,8 @@ public class IngestionJobEntityToDomainMapper implements Function<IngestionJobEn
                 .documentId(DocumentId.from(entity.getDocumentId()))
                 .kbId(KnowledgeBaseId.from(entity.getKnowledgeBaseId())).status(mapToDomain.apply(entity.status()))
                 .error(entity.error()).textExtracted(entity.isTextExtracted())
-                .documentClassified(entity.isDocumentClassified()).updatedAt(entity.getUpdatedAt())
+                .documentClassified(entity.isDocumentClassified())
+                .structuredDataStored(entity.isStructuredDataStored()).updatedAt(entity.getUpdatedAt())
                 .recoveryAttempts(entity.getRecoveryAttempts()).create();
     }
 }

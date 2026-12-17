@@ -43,5 +43,15 @@ public enum PromptType {
     /**
      * Presents a document's extracted text for classification.
      */
-    DOCUMENT_CLASSIFIER_USER
+    DOCUMENT_CLASSIFIER_USER,
+
+    /**
+     * Instructs the language model to copy the printed values of a receipt from its extracted text.
+     */
+    RECEIPT_EXTRACTOR_SYSTEM,
+
+    /**
+     * Presents a receipt's extracted text and the required output format for receipt extraction.
+     */
+    RECEIPT_EXTRACTOR_USER
 }

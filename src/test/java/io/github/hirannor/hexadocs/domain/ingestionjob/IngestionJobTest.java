@@ -132,8 +132,8 @@ class IngestionJobTest {
     void markTextExtractedIsIdempotentWhileRunning() {
         final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
 
-        job.markTextExtracted();
-        job.markTextExtracted();
+        assertThat(job.markTextExtracted()).isTrue();
+        assertThat(job.markTextExtracted()).isFalse();
 
         assertThat(job.textExtracted()).isTrue();
         assertThat(job.status()).isEqualTo(JobStatus.RUNNING);
@@ -144,7 +144,7 @@ class IngestionJobTest {
     void markTextExtractedOnFinishedJobIsNoOp(final JobStatus status) {
         final IngestionJob job = jobWithStatus(status);
 
-        job.markTextExtracted();
+        assertThat(job.markTextExtracted()).isFalse();
 
         assertThat(job.textExtracted()).isFalse();
         assertThat(job.status()).isEqualTo(status);
@@ -304,9 +304,9 @@ class IngestionJobTest {
         final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
         job.markTextExtracted();
 
-        job.markDocumentClassified();
+        assertThat(job.markDocumentClassified()).isTrue();
         final Instant firstClassification = job.updatedAt();
-        job.markDocumentClassified();
+        assertThat(job.markDocumentClassified()).isFalse();
 
         assertThat(job.documentClassified()).isTrue();
         assertThat(firstClassification).isAfter(UPDATED_AT);
@@ -337,9 +337,68 @@ class IngestionJobTest {
     void markDocumentClassifiedOnFinishedJobIsNoOp(final JobStatus status) {
         final IngestionJob job = jobWithStatus(status);
 
-        job.markDocumentClassified();
+        assertThat(job.markDocumentClassified()).isFalse();
 
         assertThat(job.documentClassified()).isFalse();
+        assertThat(job.status()).isEqualTo(status);
+        assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
+    }
+
+    @Test
+    void createStartsWithoutStoredStructuredData() {
+        assertThat(pendingJob().structuredDataStored()).isFalse();
+    }
+
+    @Test
+    void markStructuredDataStoredIsIdempotentAndRecordsActivityOnce() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+        job.markTextExtracted();
+        job.markDocumentClassified();
+
+        assertThat(job.markStructuredDataStored()).isTrue();
+        final Instant firstStore = job.updatedAt();
+        assertThat(job.markStructuredDataStored()).isFalse();
+
+        assertThat(job.structuredDataStored()).isTrue();
+        assertThat(job.updatedAt()).isEqualTo(firstStore);
+        assertThat(job.status()).isEqualTo(JobStatus.RUNNING);
+        assertThat(job.events()).isEmpty();
+    }
+
+    @Test
+    void storedStructuredDataKeepsTheStageThatIsReDrivenWithTheClassificationEvent() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+        job.markTextExtracted();
+        job.markDocumentClassified();
+
+        job.markStructuredDataStored();
+
+        assertThat(job.currentStage()).isEqualTo(IngestionStage.VECTOR_INDEXING);
+    }
+
+    @Test
+    void markStructuredDataStoredIsRejectedBeforeClassification() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+        job.markTextExtracted();
+
+        assertThatThrownBy(job::markStructuredDataStored).isInstanceOf(IllegalStateException.class);
+        assertThat(job.structuredDataStored()).isFalse();
+    }
+
+    @Test
+    void markStructuredDataStoredIsRejectedWhenPending() {
+        assertThatThrownBy(jobWithStatus(JobStatus.PENDING)::markStructuredDataStored)
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
+    void markStructuredDataStoredOnFinishedJobIsNoOp(final JobStatus status) {
+        final IngestionJob job = jobWithStatus(status);
+
+        assertThat(job.markStructuredDataStored()).isFalse();
+
+        assertThat(job.structuredDataStored()).isFalse();
         assertThat(job.status()).isEqualTo(status);
         assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
     }

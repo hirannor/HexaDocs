@@ -40,6 +40,8 @@ public class IngestionJobModeller {
 
         entity.setDocumentClassified(domain.documentClassified());
 
+        entity.setStructuredDataStored(domain.structuredDataStored());
+
         entity.setUpdatedAt(domain.updatedAt());
 
         entity.setRecoveryAttempts(domain.recoveryAttempts());

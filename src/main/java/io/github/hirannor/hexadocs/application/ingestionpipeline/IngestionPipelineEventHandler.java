@@ -1,12 +1,12 @@
 package io.github.hirannor.hexadocs.application.ingestionpipeline;
 
 
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
-import io.github.hirannor.hexadocs.application.document.service.DocumentProcessingFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
-import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
-import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.classification.DocumentClassified;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtracted;
+import io.github.hirannor.hexadocs.application.document.service.extraction.DocumentTextExtractionFailed;
+import io.github.hirannor.hexadocs.application.document.service.indexing.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.service.processing.DocumentProcessingFailed;
 import io.github.hirannor.hexadocs.application.document.usecase.*;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestionJob;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;

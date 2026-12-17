@@ -60,8 +60,8 @@ to enable specialized document processing.
 - [x] Document type representation within the domain model.
 - [x] Document-type-based processing strategies.
 - [x] General document processing.
-- [ ] Receipt-specific document processing. (The receipt branch exists. Until
-  structured extraction is added, it indexes receipts through the RAG pipeline.)
+- [x] Receipt-specific document processing. (Structured receipt extraction,
+  then indexing through the RAG pipeline unless disabled.)
 - [ ] Support for additional document types in the future.
 
 ### Phase 3 – Structured Document Intelligence
@@ -71,15 +71,15 @@ existing document indexing and retrieval capabilities.
 
 The initial focus will be receipt processing.
 
-- [ ] AI-powered structured receipt extraction.
-- [ ] Merchant and purchase information extraction.
-- [ ] Receipt item and quantity extraction.
-- [ ] Price, discount, and total amount extraction.
+- [x] AI-powered structured receipt extraction.
+- [x] Merchant and purchase information extraction.
+- [x] Receipt item and quantity extraction.
+- [x] Price, discount, and total amount extraction.
 - [ ] Product name normalization.
 - [ ] Automatic product categorization.
 - [ ] Structured data validation.
 - [ ] Duplicate receipt detection.
-- [ ] Relational persistence of extracted information.
+- [x] Relational persistence of extracted information.
 - [ ] Manual review and correction of extracted data.
 - [ ] Reusable product classification mappings.
 

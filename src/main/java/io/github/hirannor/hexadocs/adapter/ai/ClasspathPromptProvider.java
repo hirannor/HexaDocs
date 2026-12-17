@@ -11,7 +11,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Loads chat and document classification prompts from the application classpath.
+ * Loads chat, document classification and receipt extraction prompts from the application classpath.
  */
 @Component
 class ClasspathPromptProvider implements PromptProvider {
@@ -66,6 +66,9 @@ class ClasspathPromptProvider implements PromptProvider {
 
         paths.put(PromptType.DOCUMENT_CLASSIFIER_SYSTEM, "prompts/document-classifier/system.txt");
         paths.put(PromptType.DOCUMENT_CLASSIFIER_USER, "prompts/document-classifier/user.txt");
+
+        paths.put(PromptType.RECEIPT_EXTRACTOR_SYSTEM, "prompts/receipt-extractor/system.txt");
+        paths.put(PromptType.RECEIPT_EXTRACTOR_USER, "prompts/receipt-extractor/user.txt");
 
         return Map.copyOf(paths);
     }

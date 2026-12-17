@@ -6,16 +6,16 @@ description: Add or extend an event-driven pipeline stage in HexaDocs (ingestion
 # Add an event-driven pipeline stage
 
 Current chain (`application/ingestionpipeline/IngestionPipelineEventHandler.java`):
-`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentClassified | DocumentClassificationFailed → DocumentProcessing (strategy by DocumentType) | DocumentProcessingFailed → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
+`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentClassified | DocumentClassificationFailed → DocumentProcessing (strategy by DocumentType) | DocumentProcessingFailed → [RECEIPT: ReceiptProcessingRequested → ReceiptExtracted | ReceiptExtractionFailed, in `receipt/event/ReceiptIngestionEventHandler`] → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
 
-Document classification (`DocumentClassificationService`) is the most recent stage added this way and the reference for a stage with an LLM call and its own progress flag (`IngestionJob.documentClassified`, `IngestionStage.DOCUMENT_CLASSIFICATION`).
+Document classification (`DocumentClassificationService`) is the reference for a stage with an LLM call and its own progress flag (`IngestionJob.documentClassified`, `IngestionStage.DOCUMENT_CLASSIFICATION`). Receipt extraction (`ReceiptExtractionService`) is the most recent one: a stage in its own context, reached by event from a processing strategy, with a progress flag (`structuredDataStored`) but no recovery stage of its own.
 
 These steps are the current default. If one doesn't fit, deviate deliberately and say why. Keep the dependency direction, the port boundaries and the failure-event contract.
 
 1. **Events.**
    - Success shape: `record XDone(MessageId id, IngestionJobId ingestionJobId, DocumentId …, KnowledgeBaseId …) implements ApplicationEvent` with `static record(..)`.
    - Failure shape: `record XFailed(MessageId id, IngestionJobId ingestionJobId, String error)`.
-   - Put application events in `application/<ctx>/service/`. Use `DomainEvent` only when an aggregate raises the event through `addEvent`.
+   - Put application events with their stage service, in `application/<ctx>/service/` or its stage subpackage (`document/service/classification/`). Use `DomainEvent` only when an aggregate raises the event through `addEvent`.
 2. **Register for RabbitMQ.**
    - Add each new event's package to `RabbitMqMessagingConfiguration.messageConverter()`. Otherwise the listener can't deserialize it: the message is a poison message and is dead-lettered to `messages.dlq` at once, without retries.
    - Add each new ingestion event class to `RabbitMqMessagePublisher.OUTBOX_ROUTED`. That way it goes through the transactional outbox: stored through `OutboxRepository` with the producing transaction, then relayed with publisher confirms instead of being sent directly. Delivery is at-least-once, so the consumer must be idempotent. Only non-ingestion events (knowledge base, chat) stay out of the set.
@@ -23,7 +23,10 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
 4. **Stage service.**
    - Package-private `@Service` that loads its inputs through ports and publishes `XDone` via `MessagePublisher`.
    - Run slow work (OCR, parsing, LLM or embedding calls) outside any database transaction. Write the stage's result and publish `XDone` in one short transaction, so both commit or roll back together (see `DocumentTextExtractionService`). Publish `XFailed` only after that transaction has rolled back.
-   - If a late or duplicate run must not overwrite a committed result, start the result transaction by locking the job and rechecking it (finished, or the stage's progress already set). Discard the result without changes or events when the check fails (see `DocumentClassificationService` and `IngestionJobProgressRecording.markDocumentClassified`).
+   - **No use cases inside the service.** A stage service (and a processing strategy) never depends on a use-case interface or another `@Service`, of any context. It uses domain repositories, aggregate behaviour, outbound ports, `infrastructure` abstractions and, for shared stage logic, a focused internal component (`DocumentVectorIndexer`). Use cases are only called from event handlers and inbound adapters. `ApplicationLayerArchitectureTest` fails the build otherwise. Don't wrap a foreign use case or repository in a new port to get around this.
+   - **Job progress:** record it in the result transaction directly on the aggregate: `ingestionJobs.findByIdForUpdate(id)`, then the job's `markX()` transition, then `ingestionJobs.save(job)` when it returns `true`. Add the progress flag and its transition to `IngestionJob` (idempotent, no-op for a finished job, returns whether it recorded the progress now).
+   - If a late or duplicate run must not overwrite a committed result, apply the result only when that transition returns `true` (the job is not finished and the progress was not set yet). Otherwise discard the result without changes or events (see `DocumentClassificationService` and `ReceiptExtractionService`).
+   - If the stage can skip its expensive work for an already recorded result (re-drive, redelivery), read the job first: do nothing for a finished job, and re-publish the success event only for a running job with recorded progress (see `ReceiptExtractionService`).
    - **Failure-event contract (unchanged):** a stage failure never escapes. It always becomes `XFailed.record(jobId, message)`.
    - **Catch once, at the stage boundary** (the use-case method body), with `catch (Exception)`. Never catch `Throwable` or `Error`. Don't add inner catch blocks in helpers or adapters just to swallow errors. Let them throw specific exceptions instead of returning null or empty values, so the job's `ERROR` says what went wrong.
    - **In the catch block:**

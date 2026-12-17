@@ -8,7 +8,8 @@ public record SpringAiConfigurationProperties(
         ChatProperties chat,
         EmbeddingProperties embedding,
         QueryRewriterProperties queryRewriter,
-        DocumentClassifierProperties documentClassifier
+        DocumentClassifierProperties documentClassifier,
+        ReceiptExtractorProperties receiptExtractor
 ) {
 
     public record ChatProperties(
@@ -89,6 +90,38 @@ public record SpringAiConfigurationProperties(
 
             if (maxInputCharacters <= 0) {
                 throw new IllegalArgumentException("Document classifier max input characters must be positive");
+            }
+        }
+    }
+
+    /**
+     * Settings of the LLM receipt extractor.
+     *
+     * @param maxInputCharacters the longest extracted receipt text sent to the model; a longer text fails the
+     *                           extraction instead of being cut, so no printed line is silently lost
+     */
+    public record ReceiptExtractorProperties(
+            String model,
+            double temperature,
+            int maxTokens,
+            int maxInputCharacters
+    ) {
+
+        public ReceiptExtractorProperties {
+            if (model == null || model.isBlank()) {
+                throw new IllegalArgumentException("Receipt extractor model must not be blank");
+            }
+
+            if (!Double.isFinite(temperature) || temperature < 0.0) {
+                throw new IllegalArgumentException("Receipt extractor temperature must not be negative");
+            }
+
+            if (maxTokens <= 0) {
+                throw new IllegalArgumentException("Receipt extractor max tokens must be positive");
+            }
+
+            if (maxInputCharacters <= 0) {
+                throw new IllegalArgumentException("Receipt extractor max input characters must be positive");
             }
         }
     }

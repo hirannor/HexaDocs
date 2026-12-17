@@ -4,7 +4,6 @@ import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestio
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
-import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobProgressRecording;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobStarting;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
@@ -29,7 +28,7 @@ import java.util.Optional;
 @Service
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 class IngestionJobService implements IngestionJobStarting, IngestionJobCompleting, IngestionJobFailing,
-        IngestionJobDisplaying, IngestionJobProgressRecording {
+        IngestionJobDisplaying {
 
     private static final Logger log = LoggerFactory.getLogger(IngestionJobService.class);
 
@@ -75,52 +74,6 @@ class IngestionJobService implements IngestionJobStarting, IngestionJobCompletin
     @Transactional(readOnly = true)
     public Optional<IngestionJob> displayByDocumentId(final DocumentId documentId) {
         return ingestionJobs.findByDocumentId(documentId);
-    }
-
-    /**
-     * Joins the caller's transaction instead of the class-level {@code REQUIRES_NEW}, so text extraction commits its
-     * page texts, this progress and its {@code DocumentTextExtracted} event together.
-     */
-    @Override
-    @Transactional(propagation = Propagation.REQUIRED)
-    public void markTextExtracted(final IngestionJobId jobId) {
-        final IngestionJob job = ingestionJobs.findByIdForUpdate(jobId)
-                .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
-
-        if (job.textExtracted()) {
-            return;
-        }
-
-        job.markTextExtracted();
-
-        ingestionJobs.save(job);
-
-        log.info("Ingestion job text extraction recorded | jobId={}", jobId.asText());
-    }
-
-    /**
-     * Joins the caller's transaction, so document classification commits the document type, this progress and its
-     * {@code DocumentClassified} event together, all decided under this row lock.
-     */
-    @Override
-    @Transactional(propagation = Propagation.REQUIRED)
-    public boolean markDocumentClassified(final IngestionJobId jobId) {
-        final IngestionJob job = ingestionJobs.findByIdForUpdate(jobId)
-                .orElseThrow(() -> new IllegalStateException("Job not found: " + jobId));
-
-        if (job.isFinished() || job.documentClassified()) {
-            log.info("Ingestion job classification already recorded or job finished | jobId={} | status={}",
-                    jobId.asText(), job.status());
-            return false;
-        }
-
-        job.markDocumentClassified();
-
-        ingestionJobs.save(job);
-
-        log.info("Ingestion job document classification recorded | jobId={}", jobId.asText());
-
-        return true;
     }
 
     @Override
