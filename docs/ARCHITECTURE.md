@@ -32,6 +32,19 @@ Base package `io.github.hirannor.hexadocs`:
 | `adapter` | Inbound adapters (REST, WebSocket, GUI, RabbitMQ listener) and outbound adapters (AI, persistence, messaging, media type detection, text extraction, OCR, chunking, query classification, file storage) |
 | `infrastructure` | Shared building blocks and technical interfaces: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`, the transactional outbox's `OutboxRepository`, and `OcrEngine` |
 
+### Spring AI adapter packages
+
+`adapter.ai` groups its classes by the application context each one serves. `SpringAiConfiguration` (its component scan covers every subpackage) and `SpringAiConfigurationProperties` stay in the root.
+
+| Package | Classes | Serves |
+|---|---|---|
+| `adapter.ai.chat` | `SpringAiLlmClient`, `SpringAiQueryRewriter`, `SpringAiConversationMemory` | Answer generation, query rewriting, conversation memory |
+| `adapter.ai.prompt` | `ClasspathPromptProvider`, `DefaultChatPromptFactory` | Prompt loading and chat prompt construction |
+| `adapter.ai.retrieval` | `SpringAiKnowledgeStore`, `SpringAiPgVectorDocumentContentReader`, `Bm25Search`, `ReciprocalRankFusion` and their result records | Vector and hybrid search, document content reading |
+| `adapter.ai.document` | `SpringAiDocumentClassifier` | Document classification |
+| `adapter.ai.receipt` | `SpringAiReceiptExtractor` | Structured receipt extraction |
+| `adapter.ai.vectorstore` | `VectorStoreConfigurationVerifier`, `VectorStoreConfigurationCheck` | Startup check of the embedding, `vector_store` and hybrid settings ([Configuration](CONFIGURATION.md#startup-checks)) |
+
 ## Components
 
 ```mermaid

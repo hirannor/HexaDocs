@@ -1,5 +1,6 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.receipt;
 
+import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfigurationProperties;
 import io.github.hirannor.hexadocs.application.chat.port.prompt.PromptProvider;
 import io.github.hirannor.hexadocs.application.chat.port.prompt.PromptType;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ExtractedReceipt;

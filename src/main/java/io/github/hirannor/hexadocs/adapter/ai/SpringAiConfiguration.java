@@ -13,6 +13,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 
 @Configuration
 @ComponentScan
@@ -21,6 +22,13 @@ import org.springframework.context.annotation.Configuration;
 public class SpringAiConfiguration {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SpringAiConfiguration.class);
+
+    /**
+     * The embedding model the provider actually uses ({@code spring.ai.<provider>.embedding.model}).
+     */
+    public static String effectiveEmbeddingModel(final Environment environment, final String embeddingProvider) {
+        return environment.getProperty("spring.ai." + embeddingProvider + ".embedding.model", "unknown");
+    }
 
     @Bean
     ChatClient chatClient(final ChatModel chatModel, final SpringAiConfigurationProperties properties) {
@@ -37,8 +45,10 @@ public class SpringAiConfiguration {
             final ChatModel chatModel,
             final EmbeddingModel embeddingModel,
             final SpringAiConfigurationProperties properties,
+            final Environment environment,
             @Value("${spring.ai.model.chat}") final String chatProvider,
-            @Value("${spring.ai.model.embedding}") final String embeddingProvider) {
+            @Value("${spring.ai.model.embedding}") final String embeddingProvider,
+            @Value("${spring.ai.vectorstore.pgvector.dimensions}") final int embeddingDimensions) {
 
         return args -> {
             LOGGER.info("AI configuration initialized");
@@ -48,8 +58,12 @@ public class SpringAiConfiguration {
                     properties.documentClassifier().model(), properties.documentClassifier().maxInputCharacters());
             LOGGER.info("Receipt extractor: provider={}, model={}, maxInputCharacters={}", chatProvider,
                     properties.receiptExtractor().model(), properties.receiptExtractor().maxInputCharacters());
-            LOGGER.info("Embedding: provider={}, model={}, implementation={}", embeddingProvider, properties.embedding().model(), embeddingModel.getClass().getSimpleName());
-            LOGGER.info("Retrieval: topK={}, similarityThreshold={}", properties.chat().retrieval().topK(), properties.chat().retrieval().similarityThreshold());
+            LOGGER.info("Embedding: provider={}, model={}, dimensions={}, implementation={}", embeddingProvider,
+                    effectiveEmbeddingModel(environment, embeddingProvider),
+                    embeddingDimensions, embeddingModel.getClass().getSimpleName());
+            LOGGER.info("Retrieval: strategy={}, topK={}, similarityThreshold={}",
+                    properties.chat().retrieval().hybridEnabled() ? "hybrid" : "vector",
+                    properties.chat().retrieval().topK(), properties.chat().retrieval().similarityThreshold());
         };
     }
 }

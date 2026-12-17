@@ -47,8 +47,10 @@ public record SpringAiConfigurationProperties(
         }
     }
 
+    /**
+     * Embedding prefixes. The model is chosen per provider ({@code spring.ai.<provider>.embedding.model}).
+     */
     public record EmbeddingProperties(
-            String model,
             String documentPrefix,
             String queryPrefix
     ) {

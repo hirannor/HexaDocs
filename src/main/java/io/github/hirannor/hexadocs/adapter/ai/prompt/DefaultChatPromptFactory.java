@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.prompt;
 
 import io.github.hirannor.hexadocs.application.chat.port.prompt.ChatPromptFactory;
 import io.github.hirannor.hexadocs.application.chat.port.prompt.PromptProvider;
