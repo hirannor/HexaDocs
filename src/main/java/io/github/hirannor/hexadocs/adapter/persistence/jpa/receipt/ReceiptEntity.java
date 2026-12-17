@@ -2,6 +2,8 @@ package io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -58,6 +60,12 @@ public class ReceiptEntity {
 
     @Column(name = "TOTAL_AMOUNT", precision = 19, scale = 4)
     private BigDecimal totalAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "VALIDATION_STATUS",
+            nullable = false,
+            length = 16)
+    private ReceiptValidationStatusEntity validationStatus;
 
     @Column(name = "CREATED_AT",
             nullable = false)
@@ -136,6 +144,14 @@ public class ReceiptEntity {
 
     public void setTotalAmount(final BigDecimal totalAmount) {
         this.totalAmount = totalAmount;
+    }
+
+    public ReceiptValidationStatusEntity getValidationStatus() {
+        return validationStatus;
+    }
+
+    public void setValidationStatus(final ReceiptValidationStatusEntity validationStatus) {
+        this.validationStatus = validationStatus;
     }
 
     public Instant getCreatedAt() {

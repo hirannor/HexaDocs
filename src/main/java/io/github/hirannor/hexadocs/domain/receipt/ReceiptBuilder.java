@@ -21,6 +21,8 @@ public class ReceiptBuilder {
     private List<ReceiptAdjustment> adjustments = List.of();
     private List<ReceiptTax> taxes = List.of();
     private BigDecimal total;
+    private ReceiptValidationStatus validationStatus = ReceiptValidationStatus.PENDING;
+    private List<ReceiptValidationFinding> validationFindings = List.of();
 
     public ReceiptBuilder id(final ReceiptId id) {
         this.id = id;
@@ -77,8 +79,18 @@ public class ReceiptBuilder {
         return this;
     }
 
+    public ReceiptBuilder validationStatus(final ReceiptValidationStatus validationStatus) {
+        this.validationStatus = validationStatus;
+        return this;
+    }
+
+    public ReceiptBuilder validationFindings(final List<ReceiptValidationFinding> validationFindings) {
+        this.validationFindings = validationFindings;
+        return this;
+    }
+
     public Receipt create() {
         return new Receipt(id, documentId, knowledgeBaseId, merchantName, purchaseDate, purchaseTime, currency,
-                lineItems, adjustments, taxes, total);
+                lineItems, adjustments, taxes, total, validationStatus, validationFindings);
     }
 }

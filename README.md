@@ -27,6 +27,7 @@ HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs,
 - PDF text layer with per-page Tesseract OCR fallback. Images are preprocessed (orientation, shadows, upscaling, deskewing) and OCR-ed
 - AI document classification into `GENERAL` or `RECEIPT`, and processing selected by document type
 - Structured receipt extraction: merchant, date, line items, discounts, taxes and total copied into relational tables, never calculated by the model
+- Deterministic receipt validation: required fields, plausible date and reconciliation of line totals, adjustments, taxes and total, stored as `VALID` or `NEEDS_REVIEW` with findings
 - NLP sentence chunking, embeddings with Ollama or OpenAI, pgvector and optional BM25 indexing
 - Live upload progress per document
 
@@ -172,14 +173,14 @@ HexaDocs is under active development and not released yet. Only implemented capa
 |---|---|
 | 1 – Multi-format document ingestion | Done |
 | 2 – Intelligent document classification | Done (support for further document types planned) |
-| 3 – Structured document intelligence | Partly done: receipt extraction and storage are implemented; normalization, categorization, validation, duplicate detection and manual review are planned |
+| 3 – Structured document intelligence | Partly done: receipt extraction, storage and validation are implemented; normalization, categorization, duplicate detection and manual review are planned |
 | 4 – Structured analytics | Planned |
 | 5 – AI tool calling and MCP integration | Planned |
 | 6 – Automated reporting and workflows | Planned |
 
 ## Limitations
 
-- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt values are not validated ([details](docs/INGESTION.md#limitations)).
+- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right ([details](docs/INGESTION.md#limitations)).
 - **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
 - **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).

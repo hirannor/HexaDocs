@@ -15,6 +15,7 @@ How an uploaded document becomes searchable knowledge: upload and media type det
 - [Document classification](#document-classification)
 - [Processing by document type](#processing-by-document-type)
 - [Receipt extraction](#receipt-extraction)
+- [Receipt validation](#receipt-validation)
 - [Chunking and indexing](#chunking-and-indexing)
 - [Failure behaviour](#failure-behaviour)
 - [Limitations](#limitations)
@@ -42,7 +43,7 @@ Processing by Document Type   ── strategy selected by the recorded document 
                                  GENERAL → indexing below; RECEIPT → receipt branch:
     ⇣                              ReceiptProcessingRequested (outbox)
   Receipt Extraction (RECEIPT)  ── chat model call outside any transaction, then commits
-    ⇣                              receipt rows + progress + ReceiptExtracted (outbox);
+    ⇣                              receipt rows + validation status and findings + progress + ReceiptExtracted (outbox);
                                    then indexing below, or Job COMPLETED when RECEIPT_INDEXING_ENABLED=false
     ↓
 Semantic Chunking
@@ -145,7 +146,7 @@ A document classified as `RECEIPT` gets one more call to the chat provider (`Spr
 
 A value that is not printed is left empty; the model must not calculate. The output is parsed strictly: invalid JSON, an invalid date, time or currency code, a line item without a description, or a receipt with neither line items nor a total fails the job with that error. A receipt longer than `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` fails rather than being cut.
 
-The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat, or, with `RECEIPT_INDEXING_ENABLED=false`, the job completes without indexing. Check the values with read-only SQL:
+The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat, or, with `RECEIPT_INDEXING_ENABLED=false`, the job completes without indexing. Check the values with read-only SQL:
 
 ```sql
 SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.CURRENCY_CODE, r.TOTAL_AMOUNT,
@@ -156,7 +157,39 @@ ORDER BY r.CREATED_AT DESC, i.LINE_NUMBER;
 
 Settings: [Configuration](CONFIGURATION.md#receipt-extraction).
 
-> **Planned:** normalization, categorization, validation, duplicate detection and manual review of receipt data, and further document types, are on the [roadmap](ROADMAP.md) and not implemented.
+> **Planned:** normalization, categorization, duplicate detection and manual review of receipt data, and further document types, are on the [roadmap](ROADMAP.md) and not implemented.
+
+## Receipt validation
+
+Every receipt is validated once, right after extraction and before it is stored, with deterministic rules and exact decimal arithmetic (domain class `ReceiptValidator`, no model call). The outcome is written in the same transaction as the receipt rows, the job's progress and `ReceiptExtracted`:
+
+- `HEX_RECEIPTS.VALIDATION_STATUS` is `VALID` (every rule passed) or `NEEDS_REVIEW` (at least one finding). `PENDING` means never validated: a new receipt has it only in memory, and a receipt that was stored before validation existed shows it after the [schema reconciliation](DEVELOPMENT.md#schema-changes-before-the-first-release). That is the absence of validation, not a detected inconsistency.
+- Each finding is a row in `HEX_RECEIPT_VALIDATION_FINDINGS` (Liquibase `012-create-receipt-validation-findings.xml`) with a code, the line item it is about (empty for the receipt as a whole) and a message that names the figures.
+
+Findings never fail the ingestion job. A receipt that needs review is stored as extracted, is indexed unless `RECEIPT_INDEXING_ENABLED=false`, and its job completes. Validation never changes a value, never fills a missing one and never treats a missing amount as zero. A line discount that is not printed counts as no discount.
+
+| Rule | Finding code |
+|---|---|
+| Merchant (not blank), purchase date, currency and total are printed | `MISSING_MERCHANT`, `MISSING_PURCHASE_DATE`, `MISSING_CURRENCY`, `MISSING_TOTAL` |
+| The purchase date is not after today (server date) | `PURCHASE_DATE_IN_FUTURE` |
+| A line item has a printed line total | `LINE_TOTAL_MISSING` |
+| A line with quantity, unit price and line total satisfies `quantity × unit price = line total`, less the line discount when line totals are net of discounts | `LINE_TOTAL_MISMATCH` |
+| The line totals plus the adjustments (signs as printed), plus the taxes when they are added on top, equal the total | `TOTAL_MISMATCH` |
+
+Negative amounts are never a finding on their own, so discounts, returns and refunds validate. A line discount reduces the amount by its magnitude, whichever sign is printed. A line without quantity or unit price can't be checked and is not a finding. The receipt check runs only when the total and every line total are printed and there is at least one line item.
+
+The model does not say whether a line total is net of the line discount or printed before it, nor whether the taxes are included in the prices or added on top, so each has two readings. A receipt is `VALID` only if one reading holds throughout: the same discount reading for every line and the receipt check, and either all taxes included or all taxes on top. Findings are reported under the discount reading that explains the most lines (net before gross on a tie).
+
+All amounts are compared with an absolute rounding tolerance, `RECEIPT_VALIDATION_ROUNDING_TOLERANCE` (default `0.01`, not negative, inclusive). It is in units of the receipt's currency and is the same number for every currency, whatever its decimal places. Check the outcome with read-only SQL:
+
+```sql
+SELECT r.MERCHANT_NAME, r.TOTAL_AMOUNT, r.VALIDATION_STATUS,
+       f.FINDING_NUMBER, f.CODE, f.LINE_NUMBER, f.MESSAGE
+FROM HEX_RECEIPTS r LEFT JOIN HEX_RECEIPT_VALIDATION_FINDINGS f ON f.RECEIPT_ID = r.RECEIPT_ID
+ORDER BY r.CREATED_AT DESC, f.FINDING_NUMBER;
+```
+
+Settings: [Configuration](CONFIGURATION.md#receipt-extraction).
 
 ## Chunking and indexing
 
@@ -179,5 +212,7 @@ The indexing result is recorded with `DocumentVectorIndexed`, and the job comple
 - Supported uploads are PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
 - OCR accuracy depends on document quality and the installed language data. Complex tables, mathematical expressions and document layouts may not be extracted perfectly.
 - Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type is not shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
-- Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. Values are not validated or cross-checked against the total, products are not normalized or categorized, duplicate receipts are not detected, and the stored data cannot be reviewed or corrected. Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
+- Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. Products are not normalized or categorized, duplicate receipts are not detected, and the stored data cannot be reviewed or corrected. Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
+- [Receipt validation](#receipt-validation) checks that the extracted figures agree with each other, not that they are right. A mistake that happens to reconcile passes: in a test, the model added a tax line that was not printed, and a receipt whose total was 0.50 above its line total became `VALID`. The model also decides which values are line items and adjustments, so a wrong split is flagged only if it breaks the arithmetic.
+- Validation cannot tell a receipt that is genuinely not itemized from one whose items were not extracted: with no line items the total is not reconciled and the receipt can be `VALID`. The receipt model has no subtotal, so subtotals are not checked. Validation runs once, at extraction. It can't be re-run yet, because there is no entry point for it, and a purchase date in a time zone ahead of the server can be reported as in the future.
 - Changing the embedding model requires re-indexing, and changing its dimensions also a `vector_store` schema change ([Configuration](CONFIGURATION.md#openai-chat-and-embeddings)).

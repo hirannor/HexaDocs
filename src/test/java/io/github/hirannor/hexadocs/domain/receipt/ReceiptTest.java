@@ -5,8 +5,11 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -87,6 +90,73 @@ class ReceiptTest {
     void adjustmentAndTaxNeedAnAmount() {
         assertThatThrownBy(() -> ReceiptAdjustment.of("COUPON", null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> ReceiptTax.of("VAT", null, null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void newReceiptIsPendingWithoutFindings() {
+        final Receipt receipt = receipt(List.of(), new BigDecimal("100.00"));
+
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.PENDING);
+        assertThat(receipt.validationFindings()).isEmpty();
+    }
+
+    @Test
+    void validateRecordsTheOutcomeAndEachRunReplacesTheEarlierOne() {
+        final Clock clock = Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP",
+                LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
+                List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("10.00"))), List.of(), List.of(),
+                new BigDecimal("10.01")));
+
+        receipt.validate(new ReceiptValidator(new BigDecimal("0.01"), clock));
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
+        assertThat(receipt.validationFindings()).isEmpty();
+
+        receipt.validate(new ReceiptValidator(BigDecimal.ZERO, clock));
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.NEEDS_REVIEW);
+        assertThat(receipt.validationFindings()).extracting(ReceiptValidationFinding::code)
+                .containsExactly(ReceiptValidationCode.TOTAL_MISMATCH);
+
+        receipt.validate(new ReceiptValidator(new BigDecimal("0.01"), clock));
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
+        assertThat(receipt.validationFindings()).isEmpty();
+    }
+
+    @Test
+    void validateKeepsEveryPrintedValue() {
+        final Receipt receipt = receipt(List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("1.00"))),
+                new BigDecimal("5.00"));
+
+        receipt.validate(new ReceiptValidator(new BigDecimal("0.01"), Clock.systemUTC()));
+
+        assertThat(receipt.total()).isEqualTo(new BigDecimal("5.00"));
+        assertThat(receipt.lineItems()).extracting(ReceiptLineItem::lineTotal).containsExactly(new BigDecimal("1.00"));
+    }
+
+    @Test
+    void validationFindingsGoWithTheNeedsReviewStatusOnly() {
+        final ReceiptValidationFinding finding = ReceiptValidationFinding.of(ReceiptValidationCode.MISSING_TOTAL,
+                null, "The receipt total is not printed");
+        final ReceiptBuilder builder = Receipt.empty().id(ReceiptId.generate()).documentId(documentId)
+                .knowledgeBaseId(knowledgeBaseId).total(BigDecimal.ONE);
+
+        assertThat(builder.validationStatus(ReceiptValidationStatus.NEEDS_REVIEW)
+                .validationFindings(List.of(finding)).create().validationFindings()).containsExactly(finding);
+        assertThatThrownBy(() -> builder.validationStatus(ReceiptValidationStatus.NEEDS_REVIEW)
+                .validationFindings(List.of()).create()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.validationStatus(ReceiptValidationStatus.VALID)
+                .validationFindings(List.of(finding)).create()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.validationStatus(ReceiptValidationStatus.PENDING)
+                .validationFindings(List.of(finding)).create()).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void findingNeedsACodeAMessageAndAPositiveLineNumber() {
+        assertThatThrownBy(() -> ReceiptValidationFinding.of(null, null, "x")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> ReceiptValidationFinding.of(ReceiptValidationCode.MISSING_TOTAL, null, " "))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ReceiptValidationFinding.of(ReceiptValidationCode.LINE_TOTAL_MISSING, 0, "x"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private Receipt receipt(final List<ReceiptLineItem> lineItems, final BigDecimal total) {

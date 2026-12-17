@@ -17,6 +17,10 @@ import java.util.Objects;
  * others: totals and sums are SQL's job, and checking them is validation's.
  * <p>
  * A receipt has at least one line item or a printed total; anything less is not a usable receipt.
+ * <p>
+ * A new receipt is {@link ReceiptValidationStatus#PENDING} until {@link #validate(ReceiptValidator)} records the
+ * outcome of the deterministic checks. Validating never changes a printed value, and findings never reject the
+ * receipt: they mark it {@link ReceiptValidationStatus#NEEDS_REVIEW}.
  */
 public class Receipt extends AggregateRoot {
 
@@ -31,11 +35,15 @@ public class Receipt extends AggregateRoot {
     private final List<ReceiptAdjustment> adjustments;
     private final List<ReceiptTax> taxes;
     private final BigDecimal total;
+    private ReceiptValidationStatus validationStatus;
+    private List<ReceiptValidationFinding> validationFindings;
 
     Receipt(final ReceiptId id, final DocumentId documentId, final KnowledgeBaseId knowledgeBaseId,
             final String merchantName, final LocalDate purchaseDate, final LocalTime purchaseTime,
             final Currency currency, final List<ReceiptLineItem> lineItems,
-            final List<ReceiptAdjustment> adjustments, final List<ReceiptTax> taxes, final BigDecimal total) {
+            final List<ReceiptAdjustment> adjustments, final List<ReceiptTax> taxes, final BigDecimal total,
+            final ReceiptValidationStatus validationStatus,
+            final List<ReceiptValidationFinding> validationFindings) {
         this.id = Objects.requireNonNull(id);
         this.documentId = Objects.requireNonNull(documentId);
         this.knowledgeBaseId = Objects.requireNonNull(knowledgeBaseId);
@@ -47,9 +55,16 @@ public class Receipt extends AggregateRoot {
         this.adjustments = List.copyOf(Objects.requireNonNull(adjustments));
         this.taxes = List.copyOf(Objects.requireNonNull(taxes));
         this.total = total;
+        this.validationStatus = Objects.requireNonNull(validationStatus);
+        this.validationFindings = List.copyOf(Objects.requireNonNull(validationFindings));
 
         if (this.lineItems.isEmpty() && total == null) {
             throw new IllegalArgumentException("Receipt has neither line items nor a total");
+        }
+
+        if ((validationStatus == ReceiptValidationStatus.NEEDS_REVIEW) == this.validationFindings.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "A receipt has validation findings exactly when it needs review: " + validationStatus);
         }
     }
 
@@ -58,7 +73,8 @@ public class Receipt extends AggregateRoot {
     }
 
     /**
-     * Creates the receipt of a document from its extracted values.
+     * Creates the receipt of a document from its extracted values. It is {@link ReceiptValidationStatus#PENDING}
+     * until {@link #validate(ReceiptValidator)} is called.
      *
      * @throws IllegalArgumentException if the receipt has neither line items nor a total
      */
@@ -68,6 +84,19 @@ public class Receipt extends AggregateRoot {
                 .purchaseDate(command.purchaseDate()).purchaseTime(command.purchaseTime())
                 .currency(command.currency()).lineItems(command.lineItems()).adjustments(command.adjustments())
                 .taxes(command.taxes()).total(command.total()).create();
+    }
+
+    /**
+     * Checks the printed values with the validator and records its status and findings, replacing any earlier
+     * outcome, so it can be called again whenever the values may have changed. No printed value is changed.
+     *
+     * @param validator the rules and tolerance to check with
+     */
+    public void validate(final ReceiptValidator validator) {
+        final ReceiptValidation outcome = Objects.requireNonNull(validator).validate(this);
+
+        this.validationStatus = outcome.status();
+        this.validationFindings = outcome.findings();
     }
 
     public ReceiptId id() {
@@ -112,5 +141,16 @@ public class Receipt extends AggregateRoot {
 
     public BigDecimal total() {
         return total;
+    }
+
+    public ReceiptValidationStatus validationStatus() {
+        return validationStatus;
+    }
+
+    /**
+     * What validation found, in the order of the checks. Empty unless the receipt needs review.
+     */
+    public List<ReceiptValidationFinding> validationFindings() {
+        return validationFindings;
     }
 }

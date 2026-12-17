@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- What the deterministic validation of a receipt found. A receipt that needs review has at least one row; a
+         valid or not yet validated receipt has none. -->
+    <changeSet id="012-create-receipt-validation-findings" author="hirannor">
+        <createTable tableName="HEX_RECEIPT_VALIDATION_FINDINGS">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="RECEIPT_ID" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- 1-based position in the order of the checks -->
+            <column name="FINDING_NUMBER" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="CODE" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- The line item the finding is about, NULL for the receipt as a whole -->
+            <column name="LINE_NUMBER" type="INTEGER"/>
+
+            <column name="MESSAGE" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addUniqueConstraint tableName="HEX_RECEIPT_VALIDATION_FINDINGS" columnNames="RECEIPT_ID, FINDING_NUMBER"
+                             constraintName="UK_RECEIPT_VALIDATION_FINDING_NUMBER"/>
+
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPT_VALIDATION_FINDINGS" baseColumnNames="RECEIPT_ID"
+                                 referencedTableName="HEX_RECEIPTS" referencedColumnNames="RECEIPT_ID"
+                                 constraintName="FK_RECEIPT_VALIDATION_FINDING_RECEIPT" onDelete="CASCADE"/>
+
+        <createSequence sequenceName="receipt_validation_finding_seq" startValue="1" incrementBy="5"/>
+
+    </changeSet>
+</databaseChangeLog>

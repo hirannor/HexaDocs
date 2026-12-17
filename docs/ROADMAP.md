@@ -88,7 +88,7 @@ The initial focus will be receipt processing.
 - [x] Price, discount, and total amount extraction.
 - [ ] Product name normalization.
 - [ ] Automatic product categorization.
-- [ ] Structured data validation.
+- [x] Structured data validation.
 - [ ] Duplicate receipt detection.
 - [x] Relational persistence of extracted information.
 - [ ] Manual review and correction of extracted data.
