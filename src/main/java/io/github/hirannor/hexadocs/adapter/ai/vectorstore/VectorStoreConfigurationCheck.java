@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.vectorstore;
 
 import java.util.ArrayList;
 import java.util.List;

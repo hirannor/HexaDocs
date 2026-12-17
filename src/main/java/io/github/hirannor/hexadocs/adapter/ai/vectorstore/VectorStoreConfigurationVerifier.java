@@ -1,5 +1,7 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.vectorstore;
 
+import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfiguration;
+import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfigurationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -63,13 +65,6 @@ class VectorStoreConfigurationVerifier implements SmartInitializingSingleton {
         this.configuredDimensions = configuredDimensions;
     }
 
-    /**
-     * The embedding model the provider actually uses ({@code spring.ai.<provider>.embedding.model}).
-     */
-    static String effectiveEmbeddingModel(final Environment environment, final String embeddingProvider) {
-        return environment.getProperty("spring.ai." + embeddingProvider + ".embedding.model", "unknown");
-    }
-
     @Override
     public void afterSingletonsInstantiated() {
         final VectorStoreConfigurationCheck.Observation observation = observe();
@@ -94,7 +89,7 @@ class VectorStoreConfigurationVerifier implements SmartInitializingSingleton {
 
         return new VectorStoreConfigurationCheck.Observation(
                 embeddingProvider,
-                effectiveEmbeddingModel(environment, embeddingProvider),
+                SpringAiConfiguration.effectiveEmbeddingModel(environment, embeddingProvider),
                 configuredDimensions,
                 modelDimensions(),
                 columnDimensions(),

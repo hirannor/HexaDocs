@@ -1,5 +1,5 @@
 
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.retrieval;
 
 import io.github.hirannor.hexadocs.application.document.port.storage.content.DocumentChunk;
 import io.github.hirannor.hexadocs.application.document.port.storage.content.DocumentContentReader;

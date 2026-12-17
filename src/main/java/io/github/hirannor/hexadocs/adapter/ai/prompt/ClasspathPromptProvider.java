@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.prompt;
 
 import io.github.hirannor.hexadocs.application.chat.port.prompt.PromptProvider;
 import io.github.hirannor.hexadocs.application.chat.port.prompt.PromptType;
@@ -12,15 +12,17 @@ import java.util.Map;
 
 /**
  * Loads chat, document classification and receipt extraction prompts from the application classpath.
+ * <p>
+ * Public so that the tests of the document and receipt adapters can assert against the real prompts.
  */
 @Component
-class ClasspathPromptProvider implements PromptProvider {
+public class ClasspathPromptProvider implements PromptProvider {
 
     private static final Map<PromptType, String> PROMPT_PATHS = createPromptPaths();
 
     private final Map<PromptType, String> prompts;
 
-    ClasspathPromptProvider() {
+    public ClasspathPromptProvider() {
         prompts = loadPrompts();
     }
 

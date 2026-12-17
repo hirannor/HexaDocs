@@ -2,7 +2,7 @@ logging:
   level:
     root: INFO
     io.github.hirannor.hexadocs: DEBUG
-    io.github.hirannor.hexadocs.adapter.ai.SpringAiQueryRewriter: TRACE
+    io.github.hirannor.hexadocs.adapter.ai.chat.SpringAiQueryRewriter: TRACE
     org.springframework.ai: DEBUG
     org.springframework.jdbc.datasource.init: DEBUG
   file:

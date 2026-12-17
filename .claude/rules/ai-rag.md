@@ -10,6 +10,7 @@ paths:
 # AI, retrieval, chunking and extraction adapters
 
 - Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ReceiptExtractor`, `ChatPromptFactory` and `PromptProvider`.
+- `adapter/ai` is split by the application context a class serves: `chat`, `prompt`, `retrieval`, `document`, `receipt` and `vectorstore` (table in `docs/ARCHITECTURE.md`). `SpringAiConfiguration` and `SpringAiConfigurationProperties` stay in the root, and the configuration's scan covers the subpackages. Put a new class in the package of the context it serves. Classes stay package-private, except where another package (or a test) must construct them (`ClasspathPromptProvider`).
 - Adding a prompt:
   1. Add a `.txt` file under `prompts/chat/`.
   2. Add a `PromptType` constant with Javadoc.

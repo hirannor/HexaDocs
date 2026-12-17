@@ -1,5 +1,7 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.document;
 
+import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfigurationProperties;
+import io.github.hirannor.hexadocs.adapter.ai.prompt.ClasspathPromptProvider;
 import io.github.hirannor.hexadocs.domain.document.DocumentType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

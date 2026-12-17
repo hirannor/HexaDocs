@@ -23,6 +23,13 @@ public class SpringAiConfiguration {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SpringAiConfiguration.class);
 
+    /**
+     * The embedding model the provider actually uses ({@code spring.ai.<provider>.embedding.model}).
+     */
+    public static String effectiveEmbeddingModel(final Environment environment, final String embeddingProvider) {
+        return environment.getProperty("spring.ai." + embeddingProvider + ".embedding.model", "unknown");
+    }
+
     @Bean
     ChatClient chatClient(final ChatModel chatModel, final SpringAiConfigurationProperties properties) {
         return ChatClient.builder(chatModel)
@@ -52,7 +59,7 @@ public class SpringAiConfiguration {
             LOGGER.info("Receipt extractor: provider={}, model={}, maxInputCharacters={}", chatProvider,
                     properties.receiptExtractor().model(), properties.receiptExtractor().maxInputCharacters());
             LOGGER.info("Embedding: provider={}, model={}, dimensions={}, implementation={}", embeddingProvider,
-                    VectorStoreConfigurationVerifier.effectiveEmbeddingModel(environment, embeddingProvider),
+                    effectiveEmbeddingModel(environment, embeddingProvider),
                     embeddingDimensions, embeddingModel.getClass().getSimpleName());
             LOGGER.info("Retrieval: strategy={}, topK={}, similarityThreshold={}",
                     properties.chat().retrieval().hybridEnabled() ? "hybrid" : "vector",

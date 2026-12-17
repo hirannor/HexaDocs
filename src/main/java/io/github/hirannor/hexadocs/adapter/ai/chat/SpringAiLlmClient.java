@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.chat;
 
 import io.github.hirannor.hexadocs.application.chat.port.LlmClient;
 import org.springframework.ai.chat.client.ChatClient;

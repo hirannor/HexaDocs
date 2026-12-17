@@ -1,5 +1,6 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.retrieval;
 
+import io.github.hirannor.hexadocs.adapter.ai.SpringAiConfigurationProperties;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.KnowledgeStore;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorDocument;
 import io.github.hirannor.hexadocs.application.document.port.storage.knowledge.VectorQuery;

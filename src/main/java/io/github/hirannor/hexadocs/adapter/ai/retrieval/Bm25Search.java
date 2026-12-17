@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.retrieval;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

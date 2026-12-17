@@ -1,6 +1,6 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.vectorstore;
 
-import io.github.hirannor.hexadocs.adapter.ai.VectorStoreConfigurationCheck.Observation;
+import io.github.hirannor.hexadocs.adapter.ai.vectorstore.VectorStoreConfigurationCheck.Observation;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;

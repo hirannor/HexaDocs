@@ -1,4 +1,4 @@
-package io.github.hirannor.hexadocs.adapter.ai;
+package io.github.hirannor.hexadocs.adapter.ai.receipt;
 
 import java.math.BigDecimal;
 import java.util.List;
