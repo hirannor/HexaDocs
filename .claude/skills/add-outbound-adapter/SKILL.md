@@ -23,12 +23,14 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
 4. **Register.** Add the configuration to `@Import` in `HexaDocsApplication`. The root component scan excludes `adapter..*`, so without this the bean is never created.
 5. **Configure.**
    - Add the selector under `adapter:` in `application.yaml` and its settings with `${ENV_VAR:default}`.
-   - Document new env vars in `.env.example` and the README configuration section.
+   - Document new env vars in `.env.example` and in `docs/CONFIGURATION.md` (settings table, default source, any default or local-vs-Compose difference), and the selector in its "Adapter selectors" table.
    - Pass them through `docker-compose.yaml` `app.environment` only if a container-specific value is needed.
    - Ask before changing runtime configuration if the user hasn't requested it.
+   - Add the adapter (and a new port) to the component diagram and table in `docs/ARCHITECTURE.md`, in the existing `classDef` palette.
 6. **Several implementations of one port:** introduce a selecting strategy in the application layer or a composite adapter. Text extractors already have one: a new `TextExtractor` declares its media types in `mediaTypes()`, and `TextExtractorSelection` picks it up. OCR goes through `OcrEngine`. Leave existing behaviour (`HybridPdfTextExtractor` for PDF) unchanged.
 7. **Verify.**
    - `./mvnw verify` must pass.
    - Start the app and check the bean is active (startup log).
    - **On the ingestion, retrieval or answer path** (extraction, chunking, embeddings, vector or BM25 search, classification, rewriting, prompts): run the full R01–R07 regression in `docs/RAG-EVALUATION.md`, plus representative samples of any new document or media type.
    - **Otherwise** (for example file storage, messaging or a non-RAG integration): do targeted checks that the port behaves as expected through its use case. See `CLAUDE.md` → Verification.
+   - **Documentation check** (`CLAUDE.md` → Verification): the diagram, the configuration tables and any behaviour the adapter changes (for example in `docs/INGESTION.md` or `docs/RETRIEVAL-AND-CHAT.md`) match the implementation. Report the documents updated.

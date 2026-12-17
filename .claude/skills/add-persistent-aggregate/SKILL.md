@@ -31,12 +31,19 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - Editing an applied changeset changes its checksum. Every existing database then fails Liquibase validation at startup until it is reconciled. Never disable or bypass checksum validation (`validCheckSum ANY`, ignoring failures). Instead:
      - Name the reconciliation the local database needs and ask the user before applying it.
      - Default (non-destructive): one transaction that applies the same DDL by hand and clears the checksum of exactly that changeset, identified by `ID`, `AUTHOR` and `FILENAME` (`UPDATE DATABASECHANGELOG SET MD5SUM = NULL WHERE …`). Liquibase stores the new checksum on its next run.
+     - Record the approved reconciliation SQL in `docs/DEVELOPMENT.md` ("Schema changes before the first release").
      - Deleting data, dropping schemas, removing Docker volumes or resetting the database needs explicit approval.
    - Add `context="hybrid"` only for ParadeDB-specific DDL.
    - Once HexaDocs is released, applied changesets become immutable and every change gets a new incremental changeset.
 7. **Roadmap data** (Phase 3–4): store structured fields (amounts, quantities, dates) in typed columns, for example `NUMERIC` for money. Analytics must be SQL over these tables, not LLM calculations.
-8. **Verify.**
+8. **Document** (same change, see `CLAUDE.md` → Documentation):
+   - A new aggregate goes into the packages table in `docs/ARCHITECTURE.md`.
+   - User-visible tables and their read-only SQL examples go into the owning topic document (receipts: `docs/INGESTION.md`).
+   - The approved reconciliation SQL goes into `docs/DEVELOPMENT.md` (step 6).
+   - A purely internal table with no documented behaviour needs no documentation change; say so in the summary.
+9. **Verify.**
    - `./mvnw verify`.
    - Start the app against Postgres. `hibernate.hbm2ddl.auto: validate` fails at startup if the entity and changeset differ.
    - After editing an existing changeset: start once against the reconciled local database and once against a fresh, empty database, so the whole changelog still applies from scratch.
    - Check the table with read-only SQL.
+   - Run the documentation check from `CLAUDE.md` → Verification.

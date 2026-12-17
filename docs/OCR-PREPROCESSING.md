@@ -1,6 +1,16 @@
 # 🖼️ HexaDocs — OCR Image Preprocessing
 
-JPEG and PNG uploads are preprocessed before OCR (issue #10). This page records how the steps were chosen, what they measured, and how to rerun the measurement. Settings are documented in the [README](../README.md#image-preprocessing).
+JPEG and PNG uploads are preprocessed before OCR (issue #10). This page records how the steps were chosen, what they measured, and how to rerun the measurement. The steps are described in [Ingestion](INGESTION.md#image-preprocessing), and their settings in [Configuration](CONFIGURATION.md#ocr-and-image-preprocessing).
+
+[← Back to the README](../README.md)
+
+## Contents
+
+- [Chosen pipeline](#chosen-pipeline)
+- [Method](#method)
+- [Results](#results)
+- [Cost](#cost)
+- [Rerunning the measurement](#rerunning-the-measurement)
 
 PDF pages are not preprocessed: the PDF OCR fallback and its characterization tests are unchanged.
 

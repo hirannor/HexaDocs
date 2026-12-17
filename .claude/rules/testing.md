@@ -3,7 +3,7 @@ paths:
   - "src/test/**"
 ---
 
-# Testing (recommended conventions — only two test classes exist so far)
+# Testing (recommended conventions — all tests are plain unit tests so far)
 
 These are recommendations, not existing patterns. Revisit them once real tests set a precedent.
 

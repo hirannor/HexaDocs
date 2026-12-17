@@ -17,7 +17,7 @@ paths:
   4. Add a `ChatPromptFactory` method implemented in `DefaultChatPromptFactory`.
   - Placeholders are positional `%s`, filled with context first and question second.
   - Keep the `<task>/<context>/<question>` layout and the exact fallback sentence `I don't know based on the provided documents.`
-- Retrieval settings live in `SpringAiConfigurationProperties`, a record validated in its compact constructors. Back each new setting with an env var in `application.yaml`, `.env.example` and the README. Don't hard-code tuning values.
+- Retrieval settings live in `SpringAiConfigurationProperties`, a record validated in its compact constructors. Back each new setting with an env var in `application.yaml`, `.env.example` and `docs/CONFIGURATION.md` (with the source of its default and any difference between the sources). Don't hard-code tuning values.
 - Scope every search path to the knowledge base: the vector filter expression, the `Bm25Search` `WHERE` clause and `SpringAiPgVectorDocumentContentReader`.
 - Hybrid search = `vectorSearch(candidateTopK)` + `Bm25Search` + `ReciprocalRankFusion` (`1/(k+rank)`, ties broken by id). Keep fusion deterministic. Fused results add the metadata keys `retrievalStrategy`, `fusionScore`, `vectorScore` and `bm25Score`.
 - `SpringAiQueryRewriter` must fall back to the original question on any suspicious output. Extend `sanitize` rather than trusting raw LLM text.
@@ -35,7 +35,11 @@ paths:
   - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. `HybridPdfTextExtractor` (`application/pdf`) and `OcrImageTextExtractor` (`image/jpeg`, `image/png`) exist today.
   - OCR goes through `infrastructure/ocr/OcrEngine`, implemented once in `adapter/ocr/tesseract/` (Tesseract setup, thread-safe calls). Extractors never configure Tesseract themselves.
   - Image preprocessing (`ImagePreprocessor` in `adapter/extraction/image/`, `IMAGE_PREPROCESSING_*`) runs on the image path only. Its steps and defaults were chosen by measurement (`docs/OCR-PREPROCESSING.md`). Rerun `OcrPreprocessingEvaluationTest` (opt-in) when changing them, and keep it off the PDF path.
-- Planned (ROADMAP Phase 1–2):
-  - Other media types get new `TextExtractor` implementations that declare their media types and use `OcrEngine`.
+- Extending:
+  - A new media type gets its own `TextExtractor` that declares it and uses `OcrEngine` (see `CLAUDE.md` → Implemented vs planned for the other places that list media types).
   - `HybridPdfTextExtractor` behaviour must not change.
-  - Processing by document type branches on `Document.documentType()` after `DocumentClassified` (`DocumentProcessingStrategy`); a new type gets its own strategy.
+  - A new document type gets its own `DocumentProcessingStrategy`; processing branches on `Document.documentType()` after `DocumentClassified`.
+- Documentation (see `CLAUDE.md` → Documentation):
+  - Extraction, OCR, preprocessing, classification, receipt extraction and chunking behaviour lives in `docs/INGESTION.md`.
+  - Query classification, rewriting, retrieval, context building and answer behaviour lives in `docs/RETRIEVAL-AND-CHAT.md`.
+  - The behaviour-defining constants above are listed under "Fixed settings" in `docs/CONFIGURATION.md`. Changing one updates that row.
