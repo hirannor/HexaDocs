@@ -80,8 +80,8 @@ When the conversation already has messages, the query rewriter (`QUERY_REWRITER_
 
 The question is embedded with `EMBEDDING_QUERY_PREFIX` and searched in the knowledge base's chunks:
 
-- **Vector-only** (`RETRIEVAL_HYBRID_ENABLED=false`, the `application.yaml` default): pgvector similarity search (cosine, HNSW) returns the best `RETRIEVAL_TOP_K` chunks above `RETRIEVAL_SIMILARITY_THRESHOLD`.
-- **Hybrid** (`RETRIEVAL_HYBRID_ENABLED=true`): a vector search and a ParadeDB BM25 search each return `RETRIEVAL_CANDIDATE_TOP_K` candidates, and Reciprocal Rank Fusion combines them (`1/(k + rank)` with `k = RETRIEVAL_RRF_RANK_CONSTANT`, ties broken by id) into the best `RETRIEVAL_TOP_K`. Vector search captures conceptual similarity, while BM25 improves retrieval of specific terms, identifiers, error codes and technical terminology.
+- **Vector-only** (`RETRIEVAL_HYBRID_ENABLED=false`): pgvector similarity search (cosine, HNSW) returns the best `RETRIEVAL_TOP_K` chunks above `RETRIEVAL_SIMILARITY_THRESHOLD`.
+- **Hybrid** (`RETRIEVAL_HYBRID_ENABLED=true`, the default): a vector search and a ParadeDB BM25 search each return `RETRIEVAL_CANDIDATE_TOP_K` candidates, and Reciprocal Rank Fusion combines them (`1/(k + rank)` with `k = RETRIEVAL_RRF_RANK_CONSTANT`, ties broken by id) into the best `RETRIEVAL_TOP_K`. Vector search captures conceptual similarity, while BM25 improves retrieval of specific terms, identifiers, error codes and technical terminology.
 
 The retrieved chunks are assembled into a context of at most 8,000 characters, ordered and each labelled `[Source N]` with its `[Page: …]`. Answers cite them as `[Source N, Page P]`; the source number identifies the context entry, not the PDF page.
 
@@ -93,7 +93,7 @@ Hybrid retrieval needs all three of:
 2. The BM25 schema from the Liquibase context `hybrid`: `HEXADOCS_LIQUIBASE_CONTEXTS=vector,hybrid`. It adds the `lexical_content` column to `vector_store` and the BM25 and knowledge-base indexes (`007-enable-bm25-search.xml`).
 3. `RETRIEVAL_HYBRID_ENABLED=true`.
 
-The defaults differ between sources: `application.yaml` and the Java default give vector-only search without the BM25 schema (`false`, `vector`), while `.env.example` enables both (`true`, `vector,hybrid`). See [default differences](CONFIGURATION.md#default-differences-between-sources). The combination is not checked at startup ([#55](https://github.com/hirannor/HexaDocs/issues/55)).
+All three are the defaults in `application.yaml`, `.env.example` and Compose. Hybrid retrieval without the `pg_search` extension or the BM25 schema stops the startup with an error that names the settings; use vector-only search (`RETRIEVAL_HYBRID_ENABLED=false`, `HEXADOCS_LIQUIBASE_CONTEXTS=vector`) on a PostgreSQL without ParadeDB. See [startup checks](CONFIGURATION.md#startup-checks).
 
 `lexical_content` is the stored chunk content without the literal prefix `search_document: `. Another `EMBEDDING_DOCUMENT_PREFIX` stays in the lexical content.
 

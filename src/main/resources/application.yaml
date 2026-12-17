@@ -63,6 +63,8 @@ spring:
         initialize-schema: false
         schema-name: public
         table-name: vector_store
+        # Vector size of the vector_store column: used when Liquibase creates the table, checked against it and
+        # against the embedding model at every startup. Must match the embedding model.
         dimensions: ${EMBEDDING_DIMENSIONS:768}
         index-type: HNSW
         distance-type: COSINE_DISTANCE
@@ -72,6 +74,11 @@ spring:
         jdbc:
           initialize-schema: always
           platform: postgresql
+
+persistence:
+  liquibase:
+    # "hybrid" creates the BM25 schema (ParadeDB), needed by RETRIEVAL_HYBRID_ENABLED=true.
+    contexts: ${HEXADOCS_LIQUIBASE_CONTEXTS:vector,hybrid}
 
 messaging:
   rabbit:
@@ -120,17 +127,18 @@ adapter:
       retrieval:
         top-k: ${RETRIEVAL_TOP_K:5}
         similarity-threshold: ${RETRIEVAL_SIMILARITY_THRESHOLD:0.50}
-        hybrid-enabled: ${RETRIEVAL_HYBRID_ENABLED:false}
+        # Needs ParadeDB and the Liquibase context "hybrid" (checked at startup).
+        hybrid-enabled: ${RETRIEVAL_HYBRID_ENABLED:true}
         candidate-top-k: ${RETRIEVAL_CANDIDATE_TOP_K:25}
         rrf-rank-constant: ${RETRIEVAL_RRF_RANK_CONSTANT:60}
 
+    # The embedding model is set per provider (spring.ai.<provider>.embedding.model above).
     embedding:
-      model: ${EMBEDDING_MODEL:nomic-embed-text}
       document-prefix: "${EMBEDDING_DOCUMENT_PREFIX:search_document: }"
       query-prefix: "${EMBEDDING_QUERY_PREFIX:search_query: }"
 
     query-rewriter:
-      model: ${QUERY_REWRITER_MODEL:mistral}
+      model: ${QUERY_REWRITER_MODEL:${CHAT_MODEL:qwen2.5:14b}}
       temperature: ${QUERY_REWRITER_TEMPERATURE:0.0}
       max-tokens: ${QUERY_REWRITER_MAX_TOKENS:96}
       max-query-length: ${QUERY_REWRITER_MAX_QUERY_LENGTH:300}

@@ -10,13 +10,14 @@ The single reference for every HexaDocs setting: how values are resolved, where 
 - [Local run vs. Docker Compose](#local-run-vs-docker-compose)
 - [Default differences between sources](#default-differences-between-sources)
 - [AI provider profiles](#ai-provider-profiles)
+- [Startup checks](#startup-checks)
 - [Environment variables](#environment-variables)
 - [Fixed settings without an environment variable](#fixed-settings-without-an-environment-variable)
 - [Adapter selectors](#adapter-selectors)
 
 ## How configuration is resolved
 
-Every setting is a Spring property in `src/main/resources/application.yaml`. Most are written as `${ENV_VAR:default}`: the environment variable wins, and the default after the colon applies only when the variable is absent. One default is defined in Java instead (`HEXADOCS_LIQUIBASE_CONTEXTS`, see below), and the Dockerfile sets one variable for the container (`TESSDATA_PREFIX`).
+Every setting is a Spring property in `src/main/resources/application.yaml`. Most are written as `${ENV_VAR:default}`: the environment variable wins, and the default after the colon applies only when the variable is absent. The Dockerfile sets one variable for the container (`TESSDATA_PREFIX`).
 
 **Spring Boot** (the application, wherever it runs) resolves a property in this order, highest first:
 
@@ -30,7 +31,7 @@ Spring Boot does **not** read `.env`. A variable that is set but empty (`OPENAI_
 **Docker Compose** (`docker-compose.yaml`) uses `.env` in two ways:
 
 - **Interpolation** of `${VAR}` and `${VAR:-default}` in the Compose files. The value comes from the shell environment first, then from `.env`, then from the `:-default` in the Compose file. Inspect the result with `docker compose config`.
-- **Container environment** of the `app` service. Its `environment:` entries override `env_file: .env`, which overrides the image's `ENV` (the Dockerfile sets `TESSDATA_PREFIX`). The `environment:` block pins the container hosts and ports (`POSTGRES_HOST=postgres`, `POSTGRES_PORT=5432`, `RABBITMQ_HOST=rabbitmq`, `RABBITMQ_PORT=5672`, `OLLAMA_BASE_URL=http://ollama:11434`) and passes the AI provider and model settings, the embedding dimensions and `DOCUMENT_STORAGE_PATH`. Every other variable reaches the app only through `env_file: .env`.
+- **Container environment** of the `app` service. Its `environment:` entries override `env_file: .env`, which overrides the image's `ENV` (the Dockerfile sets `TESSDATA_PREFIX`). The `environment:` block pins the container hosts and ports (`POSTGRES_HOST=postgres`, `POSTGRES_PORT=5432`, `RABBITMQ_HOST=rabbitmq`, `RABBITMQ_PORT=5672`, `OLLAMA_BASE_URL=http://ollama:11434`) and passes the chat provider and models, the embedding provider and dimensions and `DOCUMENT_STORAGE_PATH`. `EMBEDDING_MODEL` is deliberately not pinned there, so the selected provider's default model applies unless `.env` sets one. Every other variable reaches the app only through `env_file: .env`.
 
 Copy `.env.example` to `.env` before the first start (`POSTGRES_PASSWORD` has no default anywhere else) and restart the affected containers after a change. Keep API keys in `.env` and never commit it.
 
@@ -51,18 +52,16 @@ Running `HexaDocsApplication` from the IDE (infrastructure in Compose, see [Deve
 | `DOCUMENT_STORAGE_PATH` | `/storage/documents`, resolved on the host (on Windows: the root of the current drive) | `/storage/documents` on the `documents_data` volume |
 | Log files | `logs/` relative to the working directory | `/app/logs` inside the container, not on a volume |
 | Model provisioning | Pull the models yourself (`ollama pull …`) unless the Compose `ollama-init` service has done it | `ollama-init` pulls the configured models before the app starts |
-| Liquibase contexts | `HEXADOCS_LIQUIBASE_CONTEXTS` from the run configuration, otherwise `vector` | From `.env` through `env_file`, otherwise `vector` |
+| Liquibase contexts, hybrid retrieval, rewriter model | The same defaults as Compose (`vector,hybrid`, hybrid on, the chat model), so a run without the `.env` values behaves like Compose with `.env.example` | From `.env` through `env_file`, otherwise the same defaults |
 
 ## Default differences between sources
 
-The same setting can have different values in `application.yaml` (or code), `.env.example` and `docker-compose.yaml`. The effective value is the one from the highest source that sets it ([precedence](#how-configuration-is-resolved)). Aligning these defaults and validating the combinations is tracked in [#55](https://github.com/hirannor/HexaDocs/issues/55); this page describes the current state.
+The same setting can have different values in `application.yaml` (or code), `.env.example` and `docker-compose.yaml`. The effective value is the one from the highest source that sets it ([precedence](#how-configuration-is-resolved)).
+
+The AI and retrieval defaults are the same everywhere, so an IDE run without the `.env` values and Compose with a `.env` copied from `.env.example` start the same setup: chat, rewriter, classifier and receipt extractor on `qwen2.5:14b`, embeddings on `nomic-embed-text` (768 dimensions), hybrid retrieval on and the Liquibase contexts `vector,hybrid`. The rewriter, classifier and extractor models follow `CHAT_MODEL` unless set. `EMBEDDING_MODEL` has no shared default: each provider has its own (`nomic-embed-text` for Ollama, `text-embedding-3-small` for OpenAI), and Compose does not pin one. The differences that remain are intentional:
 
 | Setting | `application.yaml` / code | `.env.example` | `docker-compose.yaml` / Dockerfile | Effect |
 |---|---|---|---|---|
-| `QUERY_REWRITER_MODEL` | `mistral` | `qwen2.5:14b` | `${QUERY_REWRITER_MODEL:-mistral}` | With a copied `.env`, both runs use `qwen2.5:14b`. Without it, `mistral`, which `ollama-init` then also pulls |
-| `RETRIEVAL_HYBRID_ENABLED` | `false` | `true` | – (only through `env_file`) | Vector-only unless `.env` or the run configuration enables hybrid search |
-| `HEXADOCS_LIQUIBASE_CONTEXTS` | `vector` (Java default in `JpaPersistenceConfiguration`) | `vector,hybrid` | – (only through `env_file`) | Without `hybrid`, the BM25 schema is not created, so hybrid search has nothing to query |
-| `EMBEDDING_MODEL` | Ollama: `nomic-embed-text` (`spring.ai.ollama.embedding.model`). OpenAI: `text-embedding-3-small` (`spring.ai.openai.embedding.model`). `adapter.ai.embedding.model`: `nomic-embed-text`, used only in the startup log line | `nomic-embed-text` | `${EMBEDDING_MODEL:-nomic-embed-text}` | With `EMBEDDING_PROVIDER=openai` and no `EMBEDDING_MODEL` (IDE run), OpenAI embeds with `text-embedding-3-small` while the startup log reports `nomic-embed-text`. In Compose the variable is always set, so OpenAI receives `nomic-embed-text` unless `.env` names an OpenAI model |
 | `TESSDATA_PREFIX` | `${user.home}/tessdata` (`tesseract.datapath`) | – | `/usr/share/tesseract-ocr/5/tessdata` (Dockerfile `ENV`) | The OCR adapter reads the `TESSDATA_PREFIX` environment variable first, then `tesseract.datapath` |
 | `POSTGRES_PORT` | `5342` | `5342` | Published as `${POSTGRES_PORT:-5342}:5432`; the app container gets `5432` | The same variable is the host port for the IDE run and the published port in Compose |
 | `POSTGRES_PASSWORD` | none | `hexagonal123` | `${POSTGRES_PASSWORD}` (no default) | Must be set, otherwise the data source has no password and the Postgres container does not initialize |
@@ -121,11 +120,31 @@ EMBEDDING_DOCUMENT_PREFIX=""
 EMBEDDING_QUERY_PREFIX=""
 ```
 
-> **Embedding compatibility:** changing the embedding model requires re-embedding existing documents, even if the dimensions match. Changing the dimensions also requires a matching `vector_store` schema (the Liquibase parameter `embeddingDimensions` comes from `EMBEDDING_DIMENSIONS`). Updating environment variables alone does not migrate existing vectors. Preserve existing data before making schema changes. Mismatched provider, model, dimension and schema combinations are not detected at startup ([#55](https://github.com/hirannor/HexaDocs/issues/55)).
+> **Embedding compatibility:** changing the embedding model requires re-embedding existing documents, even if the dimensions match. Changing the dimensions also requires a matching `vector_store` schema (the Liquibase parameter `embeddingDimensions` comes from `EMBEDDING_DIMENSIONS`). Updating environment variables alone does not migrate existing vectors. Preserve existing data before making schema changes. Conflicting combinations are rejected at startup ([startup checks](#startup-checks)), except a model change with the same dimensions, which only you can notice.
 
 OpenAI requires internet access, an [API key](https://platform.openai.com/api-keys), and API billing or credits, which are separate from ChatGPT subscriptions.
 
 > **Privacy:** cloud chat requests may include retrieved document excerpts, extracted document and receipt text, questions and conversation history. Cloud embedding requests transmit document chunks and search queries. Use Ollama for both providers when AI processing must remain local.
+
+## Startup checks
+
+After the Liquibase migration and before the first message is processed, HexaDocs checks that the embedding and retrieval settings fit each other and the `vector_store` schema (`VectorStoreConfigurationVerifier`). A conflict stops the startup with one message per conflict, naming the settings involved and the fix, instead of failing every ingestion job or question later with a database error.
+
+| Conflict | Startup result |
+|---|---|
+| `EMBEDDING_DIMENSIONS` differs from the size of the `vector_store.embedding` column | Error. Set the dimension of the column, or re-create the table for the new size and re-index |
+| The embedding model produces another vector size than `EMBEDDING_DIMENSIONS` (for example only `EMBEDDING_PROVIDER=openai` is set, which gives 1,536 dimensions against the default 768) | Error. Set `EMBEDDING_DIMENSIONS` and the matching column, or choose another model |
+| `RETRIEVAL_HYBRID_ENABLED=true` without the `pg_search` extension (a plain PostgreSQL) | Error. Use the ParadeDB image, or set `RETRIEVAL_HYBRID_ENABLED=false` and `HEXADOCS_LIQUIBASE_CONTEXTS=vector` |
+| `RETRIEVAL_HYBRID_ENABLED=true` without the BM25 schema (`vector_store.lexical_content`, Liquibase context `hybrid`) | Error. Add `hybrid` to `HEXADOCS_LIQUIBASE_CONTEXTS`, or set `RETRIEVAL_HYBRID_ENABLED=false` |
+| `EMBEDDING_DIMENSIONS` changed on a database whose `vector_store` was created with another value | Liquibase stops first with a checksum validation error on `006-create-vector-store.xml::001-create-vector-store`, because the changeset contains the dimension. Restore the previous value, or re-create `vector_store` and re-index |
+
+Warnings only (logged, the application starts):
+
+- The embedding model's vector size could not be determined, because the embedding provider is unreachable at startup (or the API key is missing). The comparison with `EMBEDDING_DIMENSIONS` is skipped, so a provider switch is then caught only when vectors are written. The model's size comes from a built-in table or one probe embedding call.
+- `EMBEDDING_PROVIDER=openai` with the `nomic-embed-text` prefixes. Set `EMBEDDING_DOCUMENT_PREFIX` and `EMBEDDING_QUERY_PREFIX` to empty values.
+- A document prefix other than `search_document: ` with hybrid retrieval. `lexical_content` strips only that literal prefix, so yours becomes part of the lexical index.
+
+Not detected: a model change that keeps the dimensions (for example another 768-dimension model). Existing vectors then no longer match the query embeddings and retrieval quality degrades silently. Re-index the documents after every embedding model change. The effective embedding model, dimensions and retrieval strategy are logged at startup (`Embedding: …`, `Retrieval: strategy=…`).
 
 ## Environment variables
 
@@ -140,7 +159,7 @@ OpenAI requires internet access, an [API key](https://platform.openai.com/api-ke
 | `POSTGRES_DB` | `hexadocsdb` | yaml | Database name |
 | `POSTGRES_USER` | `root` | yaml | Database user |
 | `POSTGRES_PASSWORD` | none | yaml | Database password. Required |
-| `HEXADOCS_LIQUIBASE_CONTEXTS` | `vector` | code | Liquibase contexts. Changesets without a context (all tables and the pgvector schema) always run; no changeset uses `vector`. Add `hybrid` (`vector,hybrid`) for the ParadeDB BM25 schema (`007`) that hybrid search needs |
+| `HEXADOCS_LIQUIBASE_CONTEXTS` | `vector,hybrid` | yaml (`persistence.liquibase.contexts`) | Liquibase contexts. Changesets without a context (all tables and the pgvector schema) always run; no changeset uses `vector`. `hybrid` creates the ParadeDB BM25 schema (`007`) that hybrid retrieval needs. Without it, set `RETRIEVAL_HYBRID_ENABLED=false` ([startup checks](#startup-checks)) |
 
 ### Messaging
 
@@ -197,8 +216,8 @@ Behaviour and limitations: [Event Delivery](EVENT-DELIVERY.md#stalled-job-recove
 | Variable | Default | Source | Description |
 |---|---|---|---|
 | `EMBEDDING_PROVIDER` | `ollama` | yaml | Embedding provider: `ollama` or `openai` |
-| `EMBEDDING_MODEL` | `nomic-embed-text` (Ollama), `text-embedding-3-small` (OpenAI) | yaml | Embedding model of the selected provider. Changing it requires re-indexing |
-| `EMBEDDING_DIMENSIONS` | `768` | yaml | Vector dimensions of `vector_store`; must match the model |
+| `EMBEDDING_MODEL` | `nomic-embed-text` (Ollama), `text-embedding-3-small` (OpenAI) | yaml | Embedding model of the selected provider (`spring.ai.<provider>.embedding.model`); the logged model is the one in use. Changing it requires re-indexing, and its vector size must match `EMBEDDING_DIMENSIONS` ([startup checks](#startup-checks)) |
+| `EMBEDDING_DIMENSIONS` | `768` | yaml | Vector dimensions of `vector_store`; must match the model and the existing column. Applied only when the table is created, and checked at every startup ([startup checks](#startup-checks)) |
 | `EMBEDDING_DOCUMENT_PREFIX` | `search_document: ` | yaml | Prefix added to every chunk before embedding (stored with the chunk content) |
 | `EMBEDDING_QUERY_PREFIX` | `search_query: ` | yaml | Prefix added to every search query before embedding |
 
@@ -210,7 +229,7 @@ Behaviour: [Retrieval and Chat](RETRIEVAL-AND-CHAT.md#retrieval).
 |---|---|---|---|
 | `RETRIEVAL_TOP_K` | `5` | yaml | Chunks used as context for a specific question (positive) |
 | `RETRIEVAL_SIMILARITY_THRESHOLD` | `0.50` | yaml | Minimum vector similarity (0–1) |
-| `RETRIEVAL_HYBRID_ENABLED` | `false` | yaml | `true` combines vector and BM25 search with RRF. Needs the `hybrid` Liquibase context |
+| `RETRIEVAL_HYBRID_ENABLED` | `true` | yaml | `true` combines vector and BM25 search with RRF. Needs ParadeDB and the `hybrid` Liquibase context, checked at startup ([startup checks](#startup-checks)). `false` searches by vector only |
 | `RETRIEVAL_CANDIDATE_TOP_K` | `25` | yaml | Candidates per search before fusion (at least `RETRIEVAL_TOP_K`) |
 | `RETRIEVAL_RRF_RANK_CONSTANT` | `60` | yaml | RRF rank constant `k` in `1/(k+rank)` (positive) |
 
@@ -218,7 +237,7 @@ Behaviour: [Retrieval and Chat](RETRIEVAL-AND-CHAT.md#retrieval).
 
 | Variable | Default | Source | Description |
 |---|---|---|---|
-| `QUERY_REWRITER_MODEL` | `mistral` | yaml | Chat model that turns follow-up questions into standalone questions |
+| `QUERY_REWRITER_MODEL` | `CHAT_MODEL` (`qwen2.5:14b`) | yaml | Chat model that turns follow-up questions into standalone questions. One model for every chat task avoids model reloading |
 | `QUERY_REWRITER_TEMPERATURE` | `0.0` | yaml | Sampling temperature |
 | `QUERY_REWRITER_MAX_TOKENS` | `96` | yaml | Output token limit |
 | `QUERY_REWRITER_MAX_QUERY_LENGTH` | `300` | yaml | Longest accepted rewritten question; longer output falls back to the original question |

@@ -48,8 +48,8 @@ public class JpaPersistenceConfiguration {
     @Bean("liquibaseForPersistence")
     SpringLiquibase initializeDatabaseMigration(
             final DataSource dataSource,
-            @Value("${HEXADOCS_LIQUIBASE_CONTEXTS:vector}") final String contexts,
-            @Value("${spring.ai.vectorstore.pgvector.dimensions:768}") final int embeddingDimensions) {
+            @Value("${persistence.liquibase.contexts}") final String contexts,
+            @Value("${spring.ai.vectorstore.pgvector.dimensions}") final int embeddingDimensions) {
 
         final SpringLiquibase liquibase = new SpringLiquibase();
 
