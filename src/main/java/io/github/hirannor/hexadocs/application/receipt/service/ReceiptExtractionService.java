@@ -11,6 +11,7 @@ import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidator;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,10 @@ import java.util.stream.Collectors;
  *     {@link ReceiptExtracted} again, so the pipeline continues from the stored receipt.</li>
  * </ul>
  * Any failure publishes {@link ReceiptExtractionFailed} after the transaction has rolled back.
+ * <p>
+ * The new receipt is validated with the domain's {@link ReceiptValidator} before it is stored, in memory and outside
+ * any transaction, so its validation status and findings are stored with it. Findings never fail the stage: a
+ * receipt that needs review is stored, the job continues, and {@link ReceiptExtracted} is published as for any other.
  */
 @Service
 class ReceiptExtractionService implements ReceiptExtracting {
@@ -52,16 +57,19 @@ class ReceiptExtractionService implements ReceiptExtracting {
     private final ReceiptRepository receipts;
     private final IngestionJobRepository ingestionJobs;
     private final MessagePublisher messages;
+    private final ReceiptValidator validator;
     private final TransactionOperations transactions;
 
     ReceiptExtractionService(final DocumentTextStorage documentTexts, final ReceiptExtractor extractor,
                              final ReceiptRepository receipts, final IngestionJobRepository ingestionJobs,
-                             final MessagePublisher messages, final PlatformTransactionManager transactionManager) {
+                             final MessagePublisher messages, final ReceiptValidator validator,
+                             final PlatformTransactionManager transactionManager) {
         this.documentTexts = documentTexts;
         this.extractor = extractor;
         this.receipts = receipts;
         this.ingestionJobs = ingestionJobs;
         this.messages = messages;
+        this.validator = validator;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -108,6 +116,12 @@ class ReceiptExtractionService implements ReceiptExtracting {
             LOGGER.info("Receipt extracted | documentId={} | lineItems={} | adjustments={} | taxes={} | "
                             + "totalPrinted={}", command.documentId().asText(), receipt.lineItems().size(),
                     receipt.adjustments().size(), receipt.taxes().size(), receipt.total() != null);
+
+            receipt.validate(validator);
+
+            LOGGER.info("Receipt validated | documentId={} | status={} | findings={}",
+                    command.documentId().asText(), receipt.validationStatus(),
+                    receipt.validationFindings().stream().map(finding -> finding.code().name()).toList());
 
             final boolean applied = Boolean.TRUE.equals(transactions.execute(status -> {
                 final IngestionJob job = ingestionJobs.findByIdForUpdate(command.ingestionJobId())

@@ -137,6 +137,18 @@ WHERE ID = '003-create-ingestion-jobs' AND AUTHOR = 'hirannor'
 COMMIT;
 ```
 
+**Receipt validation** added `VALIDATION_STATUS` to `HEX_RECEIPTS` (`011-create-receipts.xml`) and a new table (`012-create-receipt-validation-findings.xml`, created by Liquibase on the next start). A database that already ran `011` needs the column. Receipts stored earlier were never validated, so they become `PENDING`. That records the absence of validation, not a detected inconsistency, and it is not `NEEDS_REVIEW`, which always has at least one finding. Nothing re-validates them yet, so they stay `PENDING`:
+
+```sql
+BEGIN;
+ALTER TABLE HEX_RECEIPTS ADD COLUMN VALIDATION_STATUS VARCHAR(16) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE HEX_RECEIPTS ALTER COLUMN VALIDATION_STATUS DROP DEFAULT;
+UPDATE DATABASECHANGELOG SET MD5SUM = NULL
+WHERE ID = '011-create-receipts' AND AUTHOR = 'hirannor'
+  AND FILENAME = 'adapter/persistence/ddl/1.0.0/011-create-receipts.xml';
+COMMIT;
+```
+
 **Moved event packages.** The same release moved the document pipeline's events into stage packages, which changes their type names in messages. Let running ingestion jobs finish before upgrading: messages still queued or in the outbox under the old names are dead-lettered as untrusted types, and their jobs wait for stall recovery to re-drive them. Any later move of an event class has the same effect and is noted here.
 
 Once HexaDocs is released, applied changesets become immutable and schema changes are added as new changesets.

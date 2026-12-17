@@ -9,12 +9,21 @@ import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptId;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptTax;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationFinding;
 
 import java.util.Currency;
 import java.util.Optional;
 import java.util.function.Function;
 
 public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt> {
+
+    private final ReceiptValidationStatusEntityToDomainMapper mapStatus;
+    private final ReceiptValidationCodeEntityToDomainMapper mapCode;
+
+    public ReceiptRowsToDomainMapper() {
+        this.mapStatus = new ReceiptValidationStatusEntityToDomainMapper();
+        this.mapCode = new ReceiptValidationCodeEntityToDomainMapper();
+    }
 
     @Override
     public Receipt apply(final ReceiptRows rows) {
@@ -36,6 +45,12 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
                         .toList())
                 .taxes(rows.taxes().stream().map(tax -> ReceiptTax.of(tax.getLabel(), tax.getRate(), tax.getAmount()))
                         .toList())
-                .total(entity.getTotalAmount()).create();
+                .total(entity.getTotalAmount())
+                .validationStatus(mapStatus.apply(entity.getValidationStatus()))
+                .validationFindings(rows.validationFindings().stream()
+                        .map(finding -> ReceiptValidationFinding.of(mapCode.apply(finding.getCode()),
+                                finding.getLineNumber(), finding.getMessage()))
+                        .toList())
+                .create();
     }
 }

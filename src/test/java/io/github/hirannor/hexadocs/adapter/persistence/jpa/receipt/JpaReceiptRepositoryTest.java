@@ -7,14 +7,19 @@ import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptTax;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationStatus;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +40,7 @@ class JpaReceiptRepositoryTest {
     private ReceiptLineItemSpringDataJpaRepository lineItems;
     private ReceiptAdjustmentSpringDataJpaRepository adjustments;
     private ReceiptTaxSpringDataJpaRepository taxes;
+    private ReceiptValidationFindingSpringDataJpaRepository validationFindings;
     private JpaReceiptRepository repository;
 
     @BeforeEach
@@ -43,7 +49,100 @@ class JpaReceiptRepositoryTest {
         lineItems = mock(ReceiptLineItemSpringDataJpaRepository.class);
         adjustments = mock(ReceiptAdjustmentSpringDataJpaRepository.class);
         taxes = mock(ReceiptTaxSpringDataJpaRepository.class);
-        repository = new JpaReceiptRepository(receipts, lineItems, adjustments, taxes);
+        validationFindings = mock(ReceiptValidationFindingSpringDataJpaRepository.class);
+        repository = new JpaReceiptRepository(receipts, lineItems, adjustments, taxes, validationFindings);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void saveWritesTheValidationStatusAndTheNumberedFindings() {
+        final Receipt receipt = needsReviewReceipt();
+
+        repository.save(receipt);
+
+        final ArgumentCaptor<ReceiptEntity> header = ArgumentCaptor.forClass(ReceiptEntity.class);
+        verify(receipts).saveAndFlush(header.capture());
+        assertThat(header.getValue().getValidationStatus()).isEqualTo(ReceiptValidationStatusEntity.NEEDS_REVIEW);
+
+        final ArgumentCaptor<Iterable<ReceiptValidationFindingEntity>> saved = ArgumentCaptor.forClass(Iterable.class);
+        verify(validationFindings).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(ReceiptValidationFindingEntity::getFindingNumber,
+                        ReceiptValidationFindingEntity::getCode, ReceiptValidationFindingEntity::getLineNumber)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(1, ReceiptValidationCodeEntity.MISSING_MERCHANT, null),
+                        org.assertj.core.groups.Tuple.tuple(2, ReceiptValidationCodeEntity.LINE_TOTAL_MISMATCH, 1));
+        assertThat(saved.getValue()).allSatisfy(finding -> {
+            assertThat(finding.getReceiptId()).isEqualTo(receipt.id().asText());
+            assertThat(finding.getMessage()).isNotBlank();
+        });
+    }
+
+    @Test
+    void saveOfAValidReceiptWritesNoFindings() {
+        repository.save(validReceipt());
+
+        final ArgumentCaptor<ReceiptEntity> header = ArgumentCaptor.forClass(ReceiptEntity.class);
+        verify(receipts).saveAndFlush(header.capture());
+        assertThat(header.getValue().getValidationStatus()).isEqualTo(ReceiptValidationStatusEntity.VALID);
+        verify(validationFindings).saveAll(List.of());
+    }
+
+    @Test
+    void findByDocumentIdMapsTheValidationStatusAndFindingsBack() {
+        final Receipt original = needsReviewReceipt();
+        final String receiptId = original.id().asText();
+        when(receipts.findByDocumentId(documentId.asText())).thenReturn(Optional.of(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(original)));
+        when(validationFindings.findAllByReceiptIdOrderByFindingNumberAsc(receiptId)).thenReturn(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping
+                        .ReceiptToValidationFindingEntitiesMapper().apply(original));
+
+        final Receipt loaded = repository.findByDocumentId(documentId).orElseThrow();
+
+        assertThat(loaded.validationStatus()).isEqualTo(ReceiptValidationStatus.NEEDS_REVIEW);
+        assertThat(loaded.validationFindings()).isEqualTo(original.validationFindings());
+    }
+
+    @Test
+    void findByDocumentIdKeepsAPendingReceiptPending() {
+        final Receipt pending = receipt();
+        when(receipts.findByDocumentId(documentId.asText())).thenReturn(Optional.of(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(pending)));
+
+        final Receipt loaded = repository.findByDocumentId(documentId).orElseThrow();
+
+        assertThat(loaded.validationStatus()).isEqualTo(ReceiptValidationStatus.PENDING);
+        assertThat(loaded.validationFindings()).isEmpty();
+    }
+
+    private Receipt validReceipt() {
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP LTD",
+                LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
+                List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("2.50"))), List.of(), List.of(),
+                new BigDecimal("2.50")));
+        receipt.validate(validator());
+
+        return receipt;
+    }
+
+    /**
+     * No merchant, and a line total (2 x 1.00 = 2.00) that disagrees with the printed 2.50.
+     */
+    private Receipt needsReviewReceipt() {
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, null,
+                LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
+                List.of(ReceiptLineItem.of("MILK", new BigDecimal("2"), new BigDecimal("1.00"), null,
+                        new BigDecimal("2.50"))), List.of(), List.of(), new BigDecimal("2.50")));
+        receipt.validate(validator());
+
+        return receipt;
+    }
+
+    private static ReceiptValidator validator() {
+        return new ReceiptValidator(new BigDecimal("0.01"),
+                Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC));
     }
 
     @Test

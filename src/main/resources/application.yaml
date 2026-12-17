@@ -174,6 +174,10 @@ receipt:
   # Also index receipts for chat after their structured data is stored. When false, a receipt's job completes once its
   # structured data is stored, and the receipt is not found by vector search.
   indexing-enabled: ${RECEIPT_INDEXING_ENABLED:true}
+  validation:
+    # Largest absolute difference, in units of the receipt currency (the same for every currency), that still counts as
+    # rounding when printed figures are reconciled. Not negative; a negative value fails the startup.
+    rounding-tolerance: ${RECEIPT_VALIDATION_ROUNDING_TOLERANCE:0.01}
 
 storage:
   local-file-system-path: ${DOCUMENT_STORAGE_PATH:/storage/documents}

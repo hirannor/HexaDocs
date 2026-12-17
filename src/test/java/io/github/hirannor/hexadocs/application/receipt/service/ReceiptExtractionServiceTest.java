@@ -15,6 +15,10 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationCode;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationFinding;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationStatus;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidator;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,8 +30,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
@@ -80,7 +86,49 @@ class ReceiptExtractionServiceTest {
         when(ingestionJobs.findByIdForUpdate(jobId)).thenAnswer(invocation -> Optional.of(locked));
 
         service = new ReceiptExtractionService(documentTexts, extractor, receipts, ingestionJobs, messages,
+                new ReceiptValidator(new BigDecimal("0.01"),
+                        Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC)),
                 transactionManager);
+    }
+
+    @Test
+    void consistentReceiptIsStoredValidated() {
+        when(extractor.extract(anyString())).thenReturn(extracted());
+
+        service.extract(command());
+
+        final ArgumentCaptor<Receipt> receipt = ArgumentCaptor.forClass(Receipt.class);
+        verify(receipts).save(receipt.capture());
+        assertThat(receipt.getValue().validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
+        assertThat(receipt.getValue().validationFindings()).isEmpty();
+    }
+
+    @Test
+    void receiptThatNeedsReviewIsStoredWithItsFindingsAndTheJobContinues() {
+        // The printed total 3.00 does not match the line total 2.50
+        when(extractor.extract(anyString())).thenReturn(new ExtractedReceipt("SHOP LTD", LocalDate.of(2026, 12, 17),
+                null, Currency.getInstance("EUR"),
+                List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("2.50"))), List.of(), List.of(),
+                new BigDecimal("3.00")));
+
+        service.extract(command());
+
+        final InOrder order = inOrder(transactionManager, ingestionJobs, receipts, messages);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(ingestionJobs).save(locked);
+        order.verify(receipts).save(any(Receipt.class));
+        order.verify(messages).publish(isA(ReceiptExtracted.class));
+        order.verify(transactionManager).commit(any());
+        verify(messages, never()).publish(isA(ReceiptExtractionFailed.class));
+        verify(transactionManager, never()).rollback(any());
+        assertThat(locked.structuredDataStored()).isTrue();
+
+        final ArgumentCaptor<Receipt> receipt = ArgumentCaptor.forClass(Receipt.class);
+        verify(receipts).save(receipt.capture());
+        assertThat(receipt.getValue().validationStatus()).isEqualTo(ReceiptValidationStatus.NEEDS_REVIEW);
+        assertThat(receipt.getValue().validationFindings()).extracting(ReceiptValidationFinding::code)
+                .containsExactly(ReceiptValidationCode.TOTAL_MISMATCH);
+        assertThat(receipt.getValue().total()).isEqualTo(new BigDecimal("3.00"));
     }
 
     @Test

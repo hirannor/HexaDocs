@@ -265,6 +265,7 @@ Behaviour: [Ingestion](INGESTION.md#receipt-extraction).
 | `RECEIPT_EXTRACTOR_MAX_TOKENS` | `2048` | yaml | Output token limit for the JSON answer |
 | `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` | `8000` | yaml | Longest receipt text sent to the model; longer receipts fail instead of being cut |
 | `RECEIPT_INDEXING_ENABLED` | `true` | yaml | Also index receipts for chat. When `false`, a receipt's job completes once its structured data is stored |
+| `RECEIPT_VALIDATION_ROUNDING_TOLERANCE` | `0.01` | yaml | Largest absolute difference, in units of the receipt's currency, that still counts as rounding when [receipt validation](INGESTION.md#receipt-validation) reconciles line totals, adjustments, taxes and the total. The same number applies to every currency, whatever its decimal places, and the comparison is inclusive. Not negative: a negative value fails the startup |
 
 ### Upload and storage
 
