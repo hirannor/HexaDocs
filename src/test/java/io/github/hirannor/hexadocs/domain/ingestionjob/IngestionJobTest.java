@@ -285,7 +285,63 @@ class IngestionJobTest {
         assertThat(running.currentStage()).isEqualTo(IngestionStage.TEXT_EXTRACTION);
 
         running.markTextExtracted();
+        assertThat(running.currentStage()).isEqualTo(IngestionStage.DOCUMENT_CLASSIFICATION);
+
+        running.markDocumentClassified();
         assertThat(running.currentStage()).isEqualTo(IngestionStage.VECTOR_INDEXING);
+    }
+
+    @Test
+    void createStartsWithoutProgress() {
+        final IngestionJob job = pendingJob();
+
+        assertThat(job.textExtracted()).isFalse();
+        assertThat(job.documentClassified()).isFalse();
+    }
+
+    @Test
+    void markDocumentClassifiedIsIdempotentAndRecordsActivityOnce() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+        job.markTextExtracted();
+
+        job.markDocumentClassified();
+        final Instant firstClassification = job.updatedAt();
+        job.markDocumentClassified();
+
+        assertThat(job.documentClassified()).isTrue();
+        assertThat(firstClassification).isAfter(UPDATED_AT);
+        assertThat(job.updatedAt()).isEqualTo(firstClassification);
+        assertThat(job.status()).isEqualTo(JobStatus.RUNNING);
+        assertThat(job.events()).isEmpty();
+    }
+
+    @Test
+    void markDocumentClassifiedIsRejectedBeforeTextExtraction() {
+        final IngestionJob job = jobWithStatus(JobStatus.RUNNING);
+
+        assertThatThrownBy(job::markDocumentClassified).isInstanceOf(IllegalStateException.class);
+        assertThat(job.documentClassified()).isFalse();
+        assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
+    }
+
+    @Test
+    void markDocumentClassifiedIsRejectedWhenPending() {
+        final IngestionJob job = jobWithStatus(JobStatus.PENDING);
+
+        assertThatThrownBy(job::markDocumentClassified).isInstanceOf(IllegalStateException.class);
+        assertThat(job.documentClassified()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
+    void markDocumentClassifiedOnFinishedJobIsNoOp(final JobStatus status) {
+        final IngestionJob job = jobWithStatus(status);
+
+        job.markDocumentClassified();
+
+        assertThat(job.documentClassified()).isFalse();
+        assertThat(job.status()).isEqualTo(status);
+        assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
     }
 
     @ParameterizedTest

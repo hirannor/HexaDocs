@@ -1,0 +1,5 @@
+<document>
+%s
+</document>
+
+Document type:

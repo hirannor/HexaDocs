@@ -38,6 +38,11 @@ public class DocumentEntity {
             nullable = false)
     private String mediaType;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "DOCUMENT_TYPE",
+            nullable = false)
+    private DocumentTypeEntity documentType;
+
     @Column(name = "CREATED_AT",
             nullable = false)
     private Instant createdAt;
@@ -108,6 +113,14 @@ public class DocumentEntity {
 
     public void setLanguage(final DocumentLanguageEntity language) {
         this.language = language;
+    }
+
+    public DocumentTypeEntity getDocumentType() {
+        return documentType;
+    }
+
+    public void setDocumentType(final DocumentTypeEntity documentType) {
+        this.documentType = documentType;
     }
 
 }

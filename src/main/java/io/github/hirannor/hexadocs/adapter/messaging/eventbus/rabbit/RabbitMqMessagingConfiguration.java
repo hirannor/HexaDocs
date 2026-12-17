@@ -2,6 +2,8 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
 import io.github.hirannor.hexadocs.application.chat.service.AnswerGenerated;
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
@@ -112,6 +114,8 @@ public class RabbitMqMessagingConfiguration {
                 AnswerGenerated.class.getPackageName(),
                 DocumentTextExtracted.class.getPackageName(),
                 DocumentTextExtractionFailed.class.getPackageName(),
+                DocumentClassified.class.getPackageName(),
+                DocumentClassificationFailed.class.getPackageName(),
                 DocumentVectorIndexed.class.getPackageName(),
                 DocumentVectorIndexingFailed.class.getPackageName()
         );

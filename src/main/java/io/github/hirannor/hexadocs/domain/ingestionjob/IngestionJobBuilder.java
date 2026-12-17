@@ -12,6 +12,7 @@ public class IngestionJobBuilder {
     private JobStatus status;
     private String error;
     private boolean textExtracted;
+    private boolean documentClassified;
     private Instant updatedAt;
     private int recoveryAttempts;
 
@@ -45,6 +46,11 @@ public class IngestionJobBuilder {
         return this;
     }
 
+    public IngestionJobBuilder documentClassified(final boolean documentClassified) {
+        this.documentClassified = documentClassified;
+        return this;
+    }
+
     public IngestionJobBuilder updatedAt(final Instant updatedAt) {
         this.updatedAt = updatedAt;
         return this;
@@ -56,7 +62,7 @@ public class IngestionJobBuilder {
     }
 
     public IngestionJob create() {
-        return new IngestionJob(id, documentId, knowledgeBaseId, status, error, textExtracted, updatedAt,
-                recoveryAttempts);
+        return new IngestionJob(id, documentId, knowledgeBaseId, status, error, textExtracted, documentClassified,
+                updatedAt, recoveryAttempts);
     }
 }

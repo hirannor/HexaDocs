@@ -1,11 +1,17 @@
 package io.github.hirannor.hexadocs.application.ingestionpipeline;
 
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassificationFailed;
+import io.github.hirannor.hexadocs.application.document.service.DocumentClassified;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtracted;
 import io.github.hirannor.hexadocs.application.document.service.DocumentTextExtractionFailed;
 import io.github.hirannor.hexadocs.application.document.service.DocumentVectorIndexingFailed;
+import io.github.hirannor.hexadocs.application.document.usecase.ClassifyDocument;
+import io.github.hirannor.hexadocs.application.document.usecase.DocumentClassifying;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentTextExtracting;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexed;
 import io.github.hirannor.hexadocs.application.document.usecase.DocumentVectorIndexing;
+import io.github.hirannor.hexadocs.application.document.usecase.IndexDocument;
+import io.github.hirannor.hexadocs.application.ingestionjob.usecase.FailIngestionJob;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobCompleting;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobDisplaying;
 import io.github.hirannor.hexadocs.application.ingestionjob.usecase.IngestionJobFailing;
@@ -22,10 +28,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 
 import java.time.Instant;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -46,6 +54,7 @@ class IngestionPipelineEventHandlerTest {
     private IngestionJobDisplaying displaying;
     private DocumentVectorIndexing indexing;
     private DocumentTextExtracting extracting;
+    private DocumentClassifying classifying;
     private IngestionPipelineEventHandler handler;
 
     @BeforeEach
@@ -56,12 +65,14 @@ class IngestionPipelineEventHandlerTest {
         displaying = mock(IngestionJobDisplaying.class);
         indexing = mock(DocumentVectorIndexing.class);
         extracting = mock(DocumentTextExtracting.class);
-        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, indexing, extracting);
+        classifying = mock(DocumentClassifying.class);
+        handler = new IngestionPipelineEventHandler(starting, completing, failing, displaying, indexing, extracting,
+                classifying);
     }
 
     @Test
     void duplicateDocumentRegisteredIsAcknowledgedWithoutError() {
-        when(starting.start(any())).thenThrow(new IngestionJobAlreadyExists(job(JobStatus.COMPLETED, false)));
+        when(starting.start(any())).thenThrow(new IngestionJobAlreadyExists(job(JobStatus.COMPLETED, false, false)));
 
         assertThatCode(() -> handler.handle(DocumentRegistered.record(documentId, knowledgeBaseId, "doc.pdf")))
                 .doesNotThrowAnyException();
@@ -70,43 +81,76 @@ class IngestionPipelineEventHandlerTest {
     @ParameterizedTest
     @EnumSource(value = JobStatus.class, names = {"COMPLETED", "FAILED"})
     void everyEventForFinishedJobIsSkipped(final JobStatus status) {
-        givenJob(status, false);
+        givenJob(status, false, false);
 
         handler.handle(IngestionJobStarted.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentTextExtracted.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentTextExtractionFailed.record(jobId, "boom"));
+        handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
+        handler.handle(DocumentClassificationFailed.record(jobId, "boom"));
         handler.handle(DocumentVectorIndexed.record(jobId, documentId, knowledgeBaseId, 3));
         handler.handle(DocumentVectorIndexingFailed.record(jobId, "boom"));
 
-        verifyNoInteractions(extracting, indexing, completing, failing);
+        verifyNoInteractions(extracting, classifying, indexing, completing, failing);
     }
 
     @Test
     void eventsForRunningJobAreProcessed() {
-        givenJob(JobStatus.RUNNING, false);
+        givenJob(JobStatus.RUNNING, false, false);
 
         handler.handle(IngestionJobStarted.record(jobId, documentId, knowledgeBaseId));
         handler.handle(DocumentTextExtractionFailed.record(jobId, "boom"));
+        handler.handle(DocumentClassificationFailed.record(jobId, "boom"));
         handler.handle(DocumentVectorIndexed.record(jobId, documentId, knowledgeBaseId, 3));
         handler.handle(DocumentVectorIndexingFailed.record(jobId, "boom"));
 
         verify(extracting).extract(any());
         verify(completing).complete(jobId);
-        verify(failing, times(2)).fail(any());
+        verify(failing, times(3)).fail(any());
     }
 
     @Test
-    void textExtractedStartsIndexing() {
-        givenJob(JobStatus.RUNNING, true);
+    void textExtractedStartsClassification() {
+        givenJob(JobStatus.RUNNING, true, false);
 
         handler.handle(DocumentTextExtracted.record(jobId, documentId, knowledgeBaseId));
 
-        verify(indexing).index(any());
+        final ArgumentCaptor<ClassifyDocument> command = ArgumentCaptor.forClass(ClassifyDocument.class);
+        verify(classifying).classify(command.capture());
+        assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
+        assertThat(command.getValue().documentId()).isEqualTo(documentId);
+        assertThat(command.getValue().knowledgeBaseId()).isEqualTo(knowledgeBaseId);
+        verifyNoInteractions(indexing);
+    }
+
+    @Test
+    void documentClassifiedStartsIndexing() {
+        givenJob(JobStatus.RUNNING, true, true);
+
+        handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
+
+        final ArgumentCaptor<IndexDocument> command = ArgumentCaptor.forClass(IndexDocument.class);
+        verify(indexing).index(command.capture());
+        assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
+        assertThat(command.getValue().documentId()).isEqualTo(documentId);
+        assertThat(command.getValue().knowledgeBaseId()).isEqualTo(knowledgeBaseId);
+    }
+
+    @Test
+    void classificationFailureFailsTheJobWithItsError() {
+        givenJob(JobStatus.RUNNING, true, false);
+
+        handler.handle(DocumentClassificationFailed.record(jobId, "model unavailable"));
+
+        final ArgumentCaptor<FailIngestionJob> command = ArgumentCaptor.forClass(FailIngestionJob.class);
+        verify(failing).fail(command.capture());
+        assertThat(command.getValue().ingestionJobId()).isEqualTo(jobId);
+        assertThat(command.getValue().error()).isEqualTo("model unavailable");
     }
 
     @Test
     void duplicateExtractionIsNotRerunOnceTextIsExtracted() {
-        givenJob(JobStatus.RUNNING, true);
+        givenJob(JobStatus.RUNNING, true, false);
 
         handler.handle(IngestionJobStarted.record(jobId, documentId, knowledgeBaseId));
 
@@ -115,7 +159,7 @@ class IngestionPipelineEventHandlerTest {
 
     @Test
     void duplicateExtractionFailureCannotFailJobOnceTextIsExtracted() {
-        givenJob(JobStatus.RUNNING, true);
+        givenJob(JobStatus.RUNNING, true, false);
 
         handler.handle(DocumentTextExtractionFailed.record(jobId, "duplicate run failed"));
 
@@ -123,12 +167,31 @@ class IngestionPipelineEventHandlerTest {
     }
 
     @Test
-    void indexingIsRetriedOnRedeliveredTextExtractedWhileRunning() {
-        givenJob(JobStatus.RUNNING, true);
+    void duplicateClassificationIsNotRerunOnceDocumentIsClassified() {
+        givenJob(JobStatus.RUNNING, true, true);
 
         handler.handle(DocumentTextExtracted.record(jobId, documentId, knowledgeBaseId));
 
-        verify(indexing).index(any());
+        verifyNoInteractions(classifying);
+    }
+
+    @Test
+    void duplicateClassificationFailureCannotFailJobOnceDocumentIsClassified() {
+        givenJob(JobStatus.RUNNING, true, true);
+
+        handler.handle(DocumentClassificationFailed.record(jobId, "duplicate run failed"));
+
+        verifyNoInteractions(failing);
+    }
+
+    @Test
+    void indexingIsRetriedOnRedeliveredDocumentClassifiedWhileRunning() {
+        givenJob(JobStatus.RUNNING, true, true);
+
+        handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
+        handler.handle(DocumentClassified.record(jobId, documentId, knowledgeBaseId));
+
+        verify(indexing, times(2)).index(any());
     }
 
     @Test
@@ -136,21 +199,24 @@ class IngestionPipelineEventHandlerTest {
         when(displaying.displayBy(jobId)).thenReturn(Optional.empty());
 
         handler.handle(IngestionJobStarted.record(jobId, documentId, knowledgeBaseId));
+        handler.handle(DocumentTextExtracted.record(jobId, documentId, knowledgeBaseId));
 
         verify(extracting).extract(any());
+        verify(classifying).classify(any());
     }
 
-    private void givenJob(final JobStatus status, final boolean textExtracted) {
-        when(displaying.displayBy(jobId)).thenReturn(Optional.of(job(status, textExtracted)));
+    private void givenJob(final JobStatus status, final boolean textExtracted, final boolean documentClassified) {
+        when(displaying.displayBy(jobId)).thenReturn(Optional.of(job(status, textExtracted, documentClassified)));
     }
 
-    private IngestionJob job(final JobStatus status, final boolean textExtracted) {
+    private IngestionJob job(final JobStatus status, final boolean textExtracted, final boolean documentClassified) {
         return IngestionJob.empty()
                 .id(jobId)
                 .documentId(documentId)
                 .kbId(knowledgeBaseId)
                 .status(status)
                 .textExtracted(textExtracted)
+                .documentClassified(documentClassified)
                 .updatedAt(Instant.now())
                 .create();
     }

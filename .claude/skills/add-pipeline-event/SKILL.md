@@ -6,7 +6,9 @@ description: Add or extend an event-driven pipeline stage in HexaDocs (ingestion
 # Add an event-driven pipeline stage
 
 Current chain (`application/ingestionpipeline/IngestionPipelineEventHandler.java`):
-`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
+`DocumentRegistered → IngestionJobStarted → DocumentTextExtracted | DocumentTextExtractionFailed → DocumentClassified | DocumentClassificationFailed → DocumentVectorIndexed | DocumentVectorIndexingFailed → job COMPLETED / FAILED`.
+
+Document classification (`DocumentClassificationService`) is the most recent stage added this way and the reference for a stage with an LLM call and its own progress flag (`IngestionJob.documentClassified`, `IngestionStage.DOCUMENT_CLASSIFICATION`).
 
 These steps are the current default. If one doesn't fit, deviate deliberately and say why. Keep the dependency direction, the port boundaries and the failure-event contract.
 
@@ -21,6 +23,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
 4. **Stage service.**
    - Package-private `@Service` that loads its inputs through ports and publishes `XDone` via `MessagePublisher`.
    - Run slow work (OCR, parsing, LLM or embedding calls) outside any database transaction. Write the stage's result and publish `XDone` in one short transaction, so both commit or roll back together (see `DocumentTextExtractionService`). Publish `XFailed` only after that transaction has rolled back.
+   - If a late or duplicate run must not overwrite a committed result, start the result transaction by locking the job and rechecking it (finished, or the stage's progress already set). Discard the result without changes or events when the check fails (see `DocumentClassificationService` and `IngestionJobProgressRecording.markDocumentClassified`).
    - **Failure-event contract (unchanged):** a stage failure never escapes. It always becomes `XFailed.record(jobId, message)`.
    - **Catch once, at the stage boundary** (the use-case method body), with `catch (Exception)`. Never catch `Throwable` or `Error`. Don't add inner catch blocks in helpers or adapters just to swallow errors. Let them throw specific exceptions instead of returning null or empty values, so the job's `ERROR` says what went wrong.
    - **In the catch block:**
@@ -36,7 +39,8 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
 6. **Dead-letter and recovery compatibility.**
    - **Dead-lettering:** a handler exception that escapes (anything but the stage service's own `XFailed` path) is retried by the listener (`messaging.rabbit.retry.max-attempts`). Then `DeadLetteringMessageRecoverer` rejects the message, and the broker moves it to `messages.dlq` with its headers. Its job stalls until stall recovery re-drives it. Don't swallow exceptions to avoid dead-lettering, and don't requeue in a loop.
    - **Progress:** a stage's success must change the job, with `updatedAt` set by the domain transition, in the same transaction as the stage's success event. Otherwise stall recovery sees no progress and re-drives the stage, or fails the job, while it is healthy.
-   - **Stage for recovery:** if the new stage gets its own progress flag, extend `IngestionStage`, `IngestionJob.currentStage()` and the re-drive `switch` in `StalledIngestionJobRecoveryService`. The re-drive publishes the stage's existing input event again. Add no new recovery events.
+   - **Stage for recovery:** if the new stage gets its own progress flag, extend `IngestionStage`, `IngestionJob.currentStage()` and the re-drive `switch` in `StalledIngestionJobRecoveryService`. The re-drive publishes the stage's existing input event again, built from the job alone, so keep stage events free of data the job doesn't hold (`DocumentClassified` carries no document type for this reason). The stage after it is then re-driven with the new stage's success event (`VECTOR_INDEXING` → `DocumentClassified`). Add no new recovery events.
+   - **New progress columns** go into the table's original changeset (pre-release policy), initialized by the domain without a database default. Existing local databases need the approved reconciliation (see the README, "Schema changes before the first release").
    - **Locking:** job state changes load the job with `IngestionJobRepository.findByIdForUpdate` (row lock), never with `findById`, so a concurrent recovery (which claims with `FOR UPDATE SKIP LOCKED`) cannot be overwritten and terminal states stay terminal.
    - **Duration:** a stage that can run longer than `INGESTION_STALL_THRESHOLD`, including its time waiting in the queue, gets re-driven while healthy. That repeats the expensive work, and after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives the job is failed prematurely. Document the expected duration, and raise the threshold if needed.
 7. **Branching by type** (ROADMAP: media type → extraction, document type → processing):

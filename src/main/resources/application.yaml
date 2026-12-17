@@ -136,6 +136,13 @@ adapter:
       max-query-length: ${QUERY_REWRITER_MAX_QUERY_LENGTH:300}
       max-additional-characters: ${QUERY_REWRITER_MAX_ADDITIONAL_CHARACTERS:100}
 
+    # Classifies every ingested document as GENERAL or RECEIPT from the leading part of its extracted text.
+    document-classifier:
+      model: ${DOCUMENT_CLASSIFIER_MODEL:${CHAT_MODEL:qwen2.5:14b}}
+      temperature: ${DOCUMENT_CLASSIFIER_TEMPERATURE:0.0}
+      max-tokens: ${DOCUMENT_CLASSIFIER_MAX_TOKENS:8}
+      max-input-characters: ${DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS:4000}
+
   file: local-file-system-storage
   chunking: nlp
   extraction: hybrid-pdf-text-extractor

@@ -1,7 +1,7 @@
 package io.github.hirannor.hexadocs.application.chat.port.prompt;
 
 /**
- * Identifies a prompt used by the chat application.
+ * Identifies a prompt used by the chat application or by document classification.
  */
 public enum PromptType {
 
@@ -33,5 +33,15 @@ public enum PromptType {
     /**
      * Answers a specific user question using relevant document context retrieved from the knowledge base.
      */
-    SPECIFIC_QUESTION
+    SPECIFIC_QUESTION,
+
+    /**
+     * Instructs the language model to classify a document by type from its extracted text.
+     */
+    DOCUMENT_CLASSIFIER_SYSTEM,
+
+    /**
+     * Presents a document's extracted text for classification.
+     */
+    DOCUMENT_CLASSIFIER_USER
 }

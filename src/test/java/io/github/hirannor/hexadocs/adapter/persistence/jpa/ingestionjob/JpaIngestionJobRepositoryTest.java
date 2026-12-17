@@ -52,6 +52,7 @@ class JpaIngestionJobRepositoryTest {
 
         assertThat(job.status()).isEqualTo(JobStatus.RUNNING);
         assertThat(job.textExtracted()).isTrue();
+        assertThat(job.documentClassified()).isTrue();
         assertThat(job.updatedAt()).isEqualTo(UPDATED_AT);
         assertThat(job.recoveryAttempts()).isEqualTo(2);
     }
@@ -72,6 +73,7 @@ class JpaIngestionJobRepositoryTest {
     @Test
     void saveOfExistingJobWritesProgressAndKeepsCreatedAt() {
         final IngestionJobEntity entity = entity(JobStatusEntity.RUNNING, 0);
+        entity.setDocumentClassified(false);
         when(ingestionJobs.findByIngestionJobId(entity.getIngestionJobId())).thenReturn(Optional.of(entity));
         final IngestionJob job = IngestionJob.empty().id(IngestionJobId.from(entity.getIngestionJobId()))
                 .documentId(DocumentId.from(entity.getDocumentId()))
@@ -79,9 +81,11 @@ class JpaIngestionJobRepositoryTest {
                 .textExtracted(true).updatedAt(UPDATED_AT).recoveryAttempts(0).create();
 
         job.recordRecoveryAttempt();
+        job.markDocumentClassified();
         repository.save(job);
 
         verify(ingestionJobs).saveAndFlush(entity);
+        assertThat(entity.isDocumentClassified()).isTrue();
         assertThat(entity.getRecoveryAttempts()).isEqualTo(1);
         assertThat(entity.getUpdatedAt()).isEqualTo(job.updatedAt()).isAfter(UPDATED_AT);
         assertThat(entity.createdAt()).isEqualTo(CREATED_AT);
@@ -100,6 +104,7 @@ class JpaIngestionJobRepositoryTest {
         assertThat(saved.getValue().createdAt()).isNotNull();
         assertThat(saved.getValue().getUpdatedAt()).isEqualTo(UPDATED_AT);
         assertThat(saved.getValue().getRecoveryAttempts()).isZero();
+        assertThat(saved.getValue().isDocumentClassified()).isFalse();
     }
 
     private static IngestionJobEntity entity(final JobStatusEntity status, final int recoveryAttempts) {
@@ -109,6 +114,7 @@ class JpaIngestionJobRepositoryTest {
         entity.setKnowledgeBaseId(KnowledgeBaseId.generate().asText());
         entity.setStatus(status);
         entity.setTextExtracted(true);
+        entity.setDocumentClassified(true);
         entity.setCreatedAt(CREATED_AT);
         entity.setUpdatedAt(UPDATED_AT);
         entity.setRecoveryAttempts(recoveryAttempts);
