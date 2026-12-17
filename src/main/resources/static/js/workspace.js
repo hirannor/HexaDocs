@@ -106,6 +106,7 @@ function renderUploads() {
 const INGESTION_STEPS = {
     QUEUED: ['Queued…', 10],
     EXTRACTING: ['Extracting text…', 40],
+    CLASSIFYING: ['Classifying document…', 55],
     INDEXING: ['Indexing…', 75],
     COMPLETED: ['Ready to ask about', 100],
     FAILED: ['Failed', 100],

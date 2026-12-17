@@ -537,7 +537,7 @@ HexaDocs uses Docker named volumes to preserve application data between containe
 
 ### Upload progress
 
-Uploading returns `202` immediately, and the pipeline then runs asynchronously. The page polls `GET /api/documents/{documentId}/ingestion` and shows each uploaded document moving through `QUEUED`, `EXTRACTING`, `INDEXING` and `COMPLETED` (or `FAILED` with the error), so you can see when it is ready to ask about. Document classification runs after extraction and is reported as `INDEXING`.
+Uploading returns `202` immediately, and the pipeline then runs asynchronously. The page polls `GET /api/documents/{documentId}/ingestion` and shows each uploaded document moving through `QUEUED`, `EXTRACTING`, `CLASSIFYING`, `INDEXING` and `COMPLETED` (or `FAILED` with the error), so you can see when it is ready to ask about.
 
 ### Supported media types
 
