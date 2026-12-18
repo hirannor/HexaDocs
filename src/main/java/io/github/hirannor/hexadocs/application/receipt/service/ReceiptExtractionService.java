@@ -12,6 +12,8 @@ import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
@@ -54,11 +56,15 @@ import java.util.stream.Collectors;
  * receipt that needs review is stored, the job continues, and {@link ReceiptExtracted} is published as for any other.
  * <p>
  * Duplicates: before the model call, the stored file is read without a transaction and its
- * {@link ContentFingerprint} is computed. In the result transaction, after the job row is locked, the earlier
+ * {@link ContentFingerprint} is computed. In the result transaction, after the job row is locked and its progress
+ * recorded, the knowledge base row is locked ({@link KnowledgeBaseRepository#findByIdForUpdate}), then the earlier
  * receipts of the knowledge base with the same fingerprint or purchase date are loaded and the domain's
- * {@link ReceiptDuplicateDetector} records whether the receipt is a confirmed or suspected duplicate. The status is
- * stored with the receipt and carried by {@link ReceiptExtracted}. A duplicate is kept and never fails the stage; the
- * next stage keeps a confirmed duplicate out of chat retrieval.
+ * {@link ReceiptDuplicateDetector} records whether the receipt is a confirmed or suspected duplicate. The knowledge
+ * base lock serializes the result transactions of receipts in the same knowledge base, so each one sees every receipt
+ * committed before it, even with concurrent consumers; receipts of other knowledge bases don't wait for each other.
+ * The lock order is always job, then knowledge base. The status is stored with the receipt and carried by
+ * {@link ReceiptExtracted}. A duplicate is kept and never fails the stage; the next stage keeps a confirmed duplicate
+ * out of chat retrieval.
  */
 @Service
 class ReceiptExtractionService implements ReceiptExtracting {
@@ -73,6 +79,7 @@ class ReceiptExtractionService implements ReceiptExtracting {
     private final ReceiptExtractor extractor;
     private final ReceiptRepository receipts;
     private final IngestionJobRepository ingestionJobs;
+    private final KnowledgeBaseRepository knowledgeBases;
     private final MessagePublisher messages;
     private final ReceiptValidator validator;
     private final ReceiptDuplicateDetector duplicateDetector;
@@ -81,14 +88,15 @@ class ReceiptExtractionService implements ReceiptExtracting {
     ReceiptExtractionService(final DocumentMetadataRepository documents, final DocumentStorage documentStorage,
                              final DocumentTextStorage documentTexts, final ReceiptExtractor extractor,
                              final ReceiptRepository receipts, final IngestionJobRepository ingestionJobs,
-                             final MessagePublisher messages, final ReceiptValidator validator,
-                             final PlatformTransactionManager transactionManager) {
+                             final KnowledgeBaseRepository knowledgeBases, final MessagePublisher messages,
+                             final ReceiptValidator validator, final PlatformTransactionManager transactionManager) {
         this.documents = documents;
         this.documentStorage = documentStorage;
         this.documentTexts = documentTexts;
         this.extractor = extractor;
         this.receipts = receipts;
         this.ingestionJobs = ingestionJobs;
+        this.knowledgeBases = knowledgeBases;
         this.messages = messages;
         this.validator = validator;
         this.duplicateDetector = new ReceiptDuplicateDetector();
@@ -160,6 +168,10 @@ class ReceiptExtractionService implements ReceiptExtracting {
                 if (!job.markStructuredDataStored()) {
                     return false;
                 }
+
+                knowledgeBases.findByIdForUpdate(receipt.knowledgeBaseId())
+                        .orElseThrow(() -> new KnowledgeBaseNotFound("Knowledge base not found: "
+                                + receipt.knowledgeBaseId().asText()));
 
                 receipt.checkDuplicates(duplicateDetector, receipts.findDuplicateCandidates(
                         receipt.knowledgeBaseId(), receipt.contentFingerprint(), receipt.purchaseDate()));

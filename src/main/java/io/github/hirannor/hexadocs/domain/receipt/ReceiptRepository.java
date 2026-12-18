@@ -31,7 +31,8 @@ public interface ReceiptRepository {
     /**
      * Finds the stored receipts of a knowledge base that a new receipt could duplicate: those extracted from a file
      * with the same content fingerprint, and those with the same purchase date. Each comes with its line items,
-     * adjustments and taxes. Reads without a lock.
+     * adjustments and taxes. Reads without a lock: a caller that must not miss a receipt being stored concurrently
+     * serializes on the knowledge base first ({@code KnowledgeBaseRepository#findByIdForUpdate}).
      *
      * @param knowledgeBaseId    the knowledge base to search
      * @param contentFingerprint the fingerprint of the new receipt's file

@@ -36,6 +36,12 @@ class JpaKnowledgeBaseRepository implements KnowledgeBaseRepository {
     }
 
     @Override
+    public Optional<KnowledgeBase> findByIdForUpdate(final KnowledgeBaseId id) {
+        return knowledgeBases.findForUpdateByKnowledgeBaseId(id.asText())
+                .map(mapToDomain);
+    }
+
+    @Override
     public List<KnowledgeBase> findAll() {
         return knowledgeBases.findAll()
                 .stream()

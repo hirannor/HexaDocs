@@ -18,7 +18,9 @@ import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.JobStatus;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBase;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
@@ -82,6 +84,7 @@ class ReceiptExtractionServiceTest {
     private ReceiptExtractor extractor;
     private ReceiptRepository receipts;
     private IngestionJobRepository ingestionJobs;
+    private KnowledgeBaseRepository knowledgeBases;
     private MessagePublisher messages;
     private PlatformTransactionManager transactionManager;
     private IngestionJob locked;
@@ -114,8 +117,12 @@ class ReceiptExtractionServiceTest {
         locked = job(JobStatus.RUNNING, false);
         when(ingestionJobs.findByIdForUpdate(jobId)).thenAnswer(invocation -> Optional.of(locked));
 
+        knowledgeBases = mock(KnowledgeBaseRepository.class);
+        when(knowledgeBases.findByIdForUpdate(knowledgeBaseId))
+                .thenReturn(Optional.of(new KnowledgeBase(knowledgeBaseId, "Receipts")));
+
         service = new ReceiptExtractionService(documents, documentStorage, documentTexts, extractor, receipts,
-                ingestionJobs, messages,
+                ingestionJobs, knowledgeBases, messages,
                 new ReceiptValidator(new BigDecimal("0.01"),
                         Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC)),
                 transactionManager);
@@ -183,19 +190,35 @@ class ReceiptExtractionServiceTest {
     }
 
     @Test
-    void duplicateCandidatesAreLoadedAfterTheJobIsLockedInTheResultTransaction() {
+    void duplicateCandidatesAreLoadedAfterTheJobAndThenTheKnowledgeBaseAreLockedInTheResultTransaction() {
         when(extractor.extract(anyString())).thenReturn(extracted());
 
         service.extract(command());
 
-        final InOrder order = inOrder(documentStorage, extractor, transactionManager, ingestionJobs, receipts);
+        final InOrder order = inOrder(documentStorage, extractor, transactionManager, ingestionJobs, knowledgeBases,
+                receipts);
         order.verify(documentStorage).loadById(documentId, DocumentMediaType.PNG);
         order.verify(extractor).extract(anyString());
         order.verify(transactionManager).getTransaction(any());
         order.verify(ingestionJobs).findByIdForUpdate(jobId);
+        order.verify(knowledgeBases).findByIdForUpdate(knowledgeBaseId);
         order.verify(receipts).findDuplicateCandidates(any(), any(), any());
         order.verify(receipts).save(any(Receipt.class));
         order.verify(transactionManager).commit(any());
+    }
+
+    @Test
+    void missingKnowledgeBaseFailsTheStageWithoutStoringTheReceipt() {
+        when(extractor.extract(anyString())).thenReturn(extracted());
+        when(knowledgeBases.findByIdForUpdate(knowledgeBaseId)).thenReturn(Optional.empty());
+
+        service.extract(command());
+
+        assertFailed("Knowledge base not found: " + knowledgeBaseId.asText());
+        verify(transactionManager).rollback(any());
+        verify(receipts, never()).findDuplicateCandidates(any(), any(), any());
+        verify(receipts, never()).save(any());
+        verify(messages, never()).publish(isA(ReceiptExtracted.class));
     }
 
     @Test
@@ -286,6 +309,7 @@ class ReceiptExtractionServiceTest {
 
         service.extract(command());
 
+        verifyNoInteractions(knowledgeBases);
         verify(receipts, never()).findDuplicateCandidates(any(), any(), any());
         verify(receipts, never()).save(any());
         verify(ingestionJobs, never()).save(any());
@@ -299,6 +323,7 @@ class ReceiptExtractionServiceTest {
 
         service.extract(command());
 
+        verifyNoInteractions(knowledgeBases);
         verify(receipts, never()).save(any());
         verify(ingestionJobs, never()).save(any());
         verifyNoInteractions(messages);
