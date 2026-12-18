@@ -32,8 +32,10 @@ import java.util.regex.Pattern;
  * <p>
  * The output is parsed strictly. Output that is not JSON of that structure, an invalid date, time or currency code,
  * or an entry without its required value fails the extraction with a message saying what was wrong, instead of
- * storing a guess. A receipt text longer than the configured maximum fails too, rather than being cut. Failures of
- * the model call itself are not caught, so the pipeline stage fails.
+ * storing a guess. A purchase date whose day and month order the receipt leaves open is not stored as one reading:
+ * {@link PurchaseDateOrderCheck} settles it from the receipt text or makes it {@code null}. A receipt text longer
+ * than the configured maximum fails too, rather than being cut. Failures of the model call itself are not caught, so
+ * the pipeline stage fails.
  */
 @Component
 class SpringAiReceiptExtractor implements ReceiptExtractor {
@@ -46,6 +48,7 @@ class SpringAiReceiptExtractor implements ReceiptExtractor {
     private final PromptProvider promptProvider;
     private final SpringAiConfigurationProperties.ReceiptExtractorProperties properties;
     private final BeanOutputConverter<ReceiptExtractionOutput> converter;
+    private final PurchaseDateOrderCheck purchaseDateOrderCheck;
 
     SpringAiReceiptExtractor(final ChatClient chatClient, final PromptProvider promptProvider,
                              final SpringAiConfigurationProperties properties) {
@@ -53,6 +56,7 @@ class SpringAiReceiptExtractor implements ReceiptExtractor {
         this.promptProvider = promptProvider;
         this.properties = properties.receiptExtractor();
         this.converter = new BeanOutputConverter<>(ReceiptExtractionOutput.class);
+        this.purchaseDateOrderCheck = new PurchaseDateOrderCheck();
     }
 
     @Override
@@ -77,7 +81,7 @@ class SpringAiReceiptExtractor implements ReceiptExtractor {
 
         LOGGER.trace("Receipt extraction output | raw={}", output);
 
-        final ExtractedReceipt receipt = toReceipt(parse(output));
+        final ExtractedReceipt receipt = toReceipt(parse(output), text);
 
         LOGGER.debug("Receipt extraction output parsed | inputCharacters={} | lineItems={} | adjustments={} | "
                         + "taxes={}", text.length(), receipt.lineItems().size(), receipt.adjustments().size(),
@@ -109,8 +113,8 @@ class SpringAiReceiptExtractor implements ReceiptExtractor {
         return parsed;
     }
 
-    private static ExtractedReceipt toReceipt(final ReceiptExtractionOutput output) {
-        return new ExtractedReceipt(textOrNull(output.merchantName()), date(output.purchaseDate()),
+    private ExtractedReceipt toReceipt(final ReceiptExtractionOutput output, final String text) {
+        return new ExtractedReceipt(textOrNull(output.merchantName()), purchaseDate(output.purchaseDate(), text),
                 time(output.purchaseTime()), currency(output.currency()),
                 entries(output.lineItems(), "line item", SpringAiReceiptExtractor::lineItem),
                 entries(output.adjustments(), "adjustment", SpringAiReceiptExtractor::adjustment),
@@ -153,6 +157,17 @@ class SpringAiReceiptExtractor implements ReceiptExtractor {
         }
 
         return entries.stream().map(mapper).toList();
+    }
+
+    private LocalDate purchaseDate(final String value, final String text) {
+        final LocalDate extracted = date(value);
+        final LocalDate checked = purchaseDateOrderCheck.apply(extracted, text);
+
+        if (!Objects.equals(extracted, checked)) {
+            LOGGER.debug("Receipt purchase date order checked | extracted={} | stored={}", extracted, checked);
+        }
+
+        return checked;
     }
 
     private static LocalDate date(final String value) {

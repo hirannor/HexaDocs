@@ -8,7 +8,7 @@ public enum ReceiptValidationCode {
     /** The merchant name is not printed or blank. */
     MISSING_MERCHANT,
 
-    /** The purchase date is not printed. */
+    /** The purchase date is not printed, or can't be read unambiguously (its day and month order is open). */
     MISSING_PURCHASE_DATE,
 
     /** The currency is not printed. */

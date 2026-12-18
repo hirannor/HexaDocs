@@ -9,7 +9,7 @@ Rules:
 - Keep the sign as printed: "-200" is -200, and "200" is 200.
 
 Fields:
-- merchantName: the seller's name as printed, usually at the top.
+- merchantName: the name of the business that sold the goods or services, as printed, usually at the top. Null if no business name is printed. Document titles, payment labels, codes, and tax or terminal numbers are never the merchant name, for example "CASH RECEIPT", "NYUGTA", "SZÁMLA", or "CARD PAYMENT".
 - purchaseDate: the printed purchase date as YYYY-MM-DD.
 - purchaseTime: the printed purchase time in 24-hour format as HH:MM or HH:MM:SS.
 - currency: the ISO 4217 code of the printed currency, for example HUF for "Ft", EUR for "€", USD for "$". Null if no currency is printed.

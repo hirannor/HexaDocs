@@ -18,7 +18,8 @@ import java.util.Optional;
  * Rules:
  * <ul>
  *     <li><b>Required fields:</b> merchant (not blank), purchase date, currency and total are present
- *     ({@link ReceiptValidationCode#MISSING_MERCHANT} and its siblings).</li>
+ *     ({@link ReceiptValidationCode#MISSING_MERCHANT} and its siblings). A printed date whose day and month order
+ *     the receipt leaves open is extracted as missing, so it is reported as a missing purchase date.</li>
  *     <li><b>Plausibility:</b> the purchase date is not after today ({@link ReceiptValidationCode#PURCHASE_DATE_IN_FUTURE}).
  *     Negative amounts are legitimate (discounts, returns, refunds) and are never a finding on their own.</li>
  *     <li><b>Line check:</b> a line with quantity, unit price and line total must satisfy
@@ -83,7 +84,7 @@ public final class ReceiptValidator {
 
         if (receipt.purchaseDate() == null) {
             findings.add(ReceiptValidationFinding.of(ReceiptValidationCode.MISSING_PURCHASE_DATE, null,
-                    "The purchase date is not printed"));
+                    "The purchase date is not printed or can't be read unambiguously"));
         }
 
         if (receipt.currency() == null) {

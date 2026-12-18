@@ -9,6 +9,7 @@ import io.github.hirannor.hexadocs.domain.receipt.ReceiptTax;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -116,6 +117,64 @@ class SpringAiReceiptExtractorTest {
         assertThat(receipt.adjustments()).isEmpty();
         assertThat(receipt.taxes()).isEmpty();
         assertThat(receipt.total()).isEqualTo(new BigDecimal("100.00"));
+    }
+
+    @Test
+    void dateWhoseDayAndMonthOrderIsOpenIsNotStored() {
+        when(response.content()).thenReturn("{\"purchaseDate\": \"2026-10-06\", \"total\": 4.80}");
+
+        assertThat(extractor.extract("CAFE\nTOTAL EUR 4,80\n06/10/2026 11:20").purchaseDate()).isNull();
+    }
+
+    @Test
+    void anotherPrintedDateWithADayAbove12SettlesTheOrder() {
+        // 25/10/2027 can only be day/month, so 06/10/2026 is 6 October 2026, whichever reading the model chose.
+        when(response.content()).thenReturn("{\"purchaseDate\": \"2026-06-10\", \"total\": 24990}");
+
+        assertThat(extractor.extract("SHOP\nTOTAL 24 990 Ft\n06/10/2026 16:02\nWarranty until: 25/10/2027")
+                .purchaseDate()).isEqualTo(LocalDate.of(2026, 10, 6));
+    }
+
+    @Test
+    void anotherPrintedDateWithAMonthFirstOrderSettlesTheOrder() {
+        // 12/24/2026 can only be month/day, so 06/10/2026 is 10 June 2026.
+        when(response.content()).thenReturn("{\"purchaseDate\": \"2026-10-06\", \"total\": 1}");
+
+        assertThat(extractor.extract("SHOP\n06/10/2026\nReturn by 12/24/2026").purchaseDate())
+                .isEqualTo(LocalDate.of(2026, 6, 10));
+    }
+
+    @Test
+    void contradictingPrintedDatesLeaveTheOrderOpen() {
+        when(response.content()).thenReturn("{\"purchaseDate\": \"2026-10-06\", \"total\": 1}");
+
+        assertThat(extractor.extract("06/10/2026\n25/10/2027\n12/24/2026").purchaseDate()).isNull();
+    }
+
+    @Test
+    void dateWithADifferentSeparatorDoesNotSettleTheOrder() {
+        when(response.content()).thenReturn("{\"purchaseDate\": \"2026-10-06\", \"total\": 1}");
+
+        assertThat(extractor.extract("06/10/2026\nBest before 25.10.2027").purchaseDate()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "2026-12-18 | ÖSSZESEN 6 724,50 Ft\\n2026.12.18.  14:32",
+            "2026-06-10 | TOTAL 180 Ft\\n2026.06.10. 07:05",
+            "2026-06-10 | Kelt: 2026. 06. 10.\\nalso printed 06/10/2026",
+            "2026-06-10 | Kelt: 2026. június 10.",
+            "2026-12-18 | Summe EUR 12,99\\n18.12.2026 09:15",
+            "2026-06-14 | TOTAL 1.234,56 €\\n14/06/2026 18:41",
+            "2026-12-24 | TOTAL 24.99\\n12/24/2026 09:10 AM",
+            "2026-05-05 | 05/05/2026",
+            "2025-01-15 | 01/15/25 2:34 PM",
+            "2026-10-06 | date unreadable: 0B/1O/2O26"
+    })
+    void dateWithOneReadingOrWithoutAPrintedFormIsKept(final LocalDate date, final String text) {
+        when(response.content()).thenReturn("{\"purchaseDate\": \"" + date + "\", \"total\": 1}");
+
+        assertThat(extractor.extract(text.replace("\\n", "\n")).purchaseDate()).isEqualTo(date);
     }
 
     @Test
