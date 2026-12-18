@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReceiptTest {
 
+    private static final ContentFingerprint FINGERPRINT = ContentFingerprint.of(new byte[]{1, 2, 3});
+
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
 
@@ -27,7 +29,7 @@ class ReceiptTest {
         final ReceiptLineItem milk = ReceiptLineItem.of("MILK 1L", new BigDecimal("2"), new BigDecimal("1.25"),
                 null, new BigDecimal("2.50"));
 
-        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP LTD",
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT, "SHOP LTD",
                 LocalDate.of(2026, 12, 17), LocalTime.of(10, 52), Currency.getInstance("EUR"), List.of(milk),
                 List.of(ReceiptAdjustment.of("COUPON", new BigDecimal("-0.50"))),
                 List.of(ReceiptTax.of("VAT A", new BigDecimal("27"), new BigDecimal("0.43"))),
@@ -103,7 +105,7 @@ class ReceiptTest {
     @Test
     void validateRecordsTheOutcomeAndEachRunReplacesTheEarlierOne() {
         final Clock clock = Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
-        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP",
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT, "SHOP",
                 LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
                 List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("10.00"))), List.of(), List.of(),
                 new BigDecimal("10.01")));
@@ -138,7 +140,7 @@ class ReceiptTest {
         final ReceiptValidationFinding finding = ReceiptValidationFinding.of(ReceiptValidationCode.MISSING_TOTAL,
                 null, "The receipt total is not printed");
         final ReceiptBuilder builder = Receipt.empty().id(ReceiptId.generate()).documentId(documentId)
-                .knowledgeBaseId(knowledgeBaseId).total(BigDecimal.ONE);
+                .knowledgeBaseId(knowledgeBaseId).contentFingerprint(FINGERPRINT).total(BigDecimal.ONE);
 
         assertThat(builder.validationStatus(ReceiptValidationStatus.NEEDS_REVIEW)
                 .validationFindings(List.of(finding)).create().validationFindings()).containsExactly(finding);
@@ -151,6 +153,62 @@ class ReceiptTest {
     }
 
     @Test
+    void newReceiptKeepsItsFingerprintAndIsPendingWithoutAnOriginal() {
+        final Receipt receipt = receipt(List.of(), new BigDecimal("100.00"));
+
+        assertThat(receipt.contentFingerprint()).isEqualTo(FINGERPRINT);
+        assertThat(receipt.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.PENDING);
+        assertThat(receipt.duplicateOf()).isNull();
+    }
+
+    @Test
+    void checkDuplicatesRecordsTheOutcomeAndKeepsThePrintedValues() {
+        final Receipt original = receipt(List.of(), new BigDecimal("100.00"));
+        final Receipt copy = Receipt.create(CreateReceipt.issue(DocumentId.generate(), knowledgeBaseId,
+                FINGERPRINT, "OTHER", null, null, null, List.of(), List.of(), List.of(), new BigDecimal("5.00")));
+
+        copy.checkDuplicates(new ReceiptDuplicateDetector(), List.of(original));
+
+        assertThat(copy.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
+        assertThat(copy.duplicateOf()).isEqualTo(original.id());
+        assertThat(copy.merchantName()).isEqualTo("OTHER");
+        assertThat(copy.total()).isEqualTo(new BigDecimal("5.00"));
+
+        copy.checkDuplicates(new ReceiptDuplicateDetector(), List.of());
+
+        assertThat(copy.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
+        assertThat(copy.duplicateOf()).isNull();
+    }
+
+    @Test
+    void aReceiptRefersToAnOriginalExactlyWhenItIsADuplicate() {
+        final ReceiptId receiptId = ReceiptId.generate();
+        final ReceiptId originalId = ReceiptId.generate();
+        final ReceiptBuilder builder = Receipt.empty().id(receiptId).documentId(documentId)
+                .knowledgeBaseId(knowledgeBaseId).contentFingerprint(FINGERPRINT).total(BigDecimal.ONE);
+
+        assertThat(builder.duplicateStatus(ReceiptDuplicateStatus.SUSPECTED).duplicateOf(originalId).create()
+                .duplicateOf()).isEqualTo(originalId);
+        assertThat(builder.duplicateStatus(ReceiptDuplicateStatus.CONFIRMED).duplicateOf(originalId).create()
+                .duplicateOf()).isEqualTo(originalId);
+        assertThatThrownBy(() -> builder.duplicateStatus(ReceiptDuplicateStatus.CONFIRMED).duplicateOf(null)
+                .create()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.duplicateStatus(ReceiptDuplicateStatus.UNIQUE).duplicateOf(originalId)
+                .create()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.duplicateStatus(ReceiptDuplicateStatus.PENDING).duplicateOf(originalId)
+                .create()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.duplicateStatus(ReceiptDuplicateStatus.SUSPECTED).duplicateOf(receiptId)
+                .create()).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void receiptNeedsAContentFingerprint() {
+        assertThatThrownBy(() -> Receipt.empty().id(ReceiptId.generate()).documentId(documentId)
+                .knowledgeBaseId(knowledgeBaseId).total(BigDecimal.ONE).create())
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void findingNeedsACodeAMessageAndAPositiveLineNumber() {
         assertThatThrownBy(() -> ReceiptValidationFinding.of(null, null, "x")).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> ReceiptValidationFinding.of(ReceiptValidationCode.MISSING_TOTAL, null, " "))
@@ -160,7 +218,8 @@ class ReceiptTest {
     }
 
     private Receipt receipt(final List<ReceiptLineItem> lineItems, final BigDecimal total) {
-        return Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, null, null, null, null, lineItems,
+        return Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT, null, null, null, null,
+                lineItems,
                 List.of(), List.of(), total));
     }
 }

@@ -89,7 +89,7 @@ The initial focus will be receipt processing.
 - [ ] Product name normalization.
 - [ ] Automatic product categorization.
 - [x] Structured data validation.
-- [ ] Duplicate receipt detection.
+- [x] Duplicate receipt detection.
 - [x] Relational persistence of extracted information.
 - [ ] Manual review and correction of extracted data.
 - [ ] Reusable product classification mappings.
@@ -103,7 +103,9 @@ Enable deterministic analytics over extracted document data.
 
 Financial calculations will be performed using relational
 database queries rather than vector retrieval or LLM-generated
-calculations.
+calculations. Receipts marked as confirmed duplicates
+(`HEX_RECEIPTS.DUPLICATE_STATUS = 'CONFIRMED'`) are left out;
+suspected duplicates count until a review resolves them.
 
 - [ ] Total spending calculations.
 - [ ] Average transaction amount calculations.

@@ -7,11 +7,14 @@ import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.Recei
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToTaxEntitiesMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToValidationFindingEntitiesMapper;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -67,14 +70,33 @@ class JpaReceiptRepository implements ReceiptRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<Receipt> findByDocumentId(final DocumentId documentId) {
-        return receipts.findByDocumentId(documentId.asText()).map(entity -> {
-            final String receiptId = entity.getReceiptId();
+        return receipts.findByDocumentId(documentId.asText()).map(this::toDomain);
+    }
 
-            return mapToDomain.apply(new ReceiptRows(entity,
-                    lineItems.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
-                    adjustments.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
-                    taxes.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
-                    validationFindings.findAllByReceiptIdOrderByFindingNumberAsc(receiptId)));
-        });
+    /**
+     * Without a purchase date the fingerprint alone selects, so no {@code NULL} parameter reaches the query.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<Receipt> findDuplicateCandidates(final KnowledgeBaseId knowledgeBaseId,
+                                                 final ContentFingerprint contentFingerprint,
+                                                 final LocalDate purchaseDate) {
+        final List<ReceiptEntity> candidates = purchaseDate == null
+                ? receipts.findAllByKnowledgeBaseIdAndContentFingerprintOrderByCreatedAtAscIdAsc(
+                knowledgeBaseId.asText(), contentFingerprint.value())
+                : receipts.findAllByKnowledgeBaseIdAndContentFingerprintOrPurchaseDate(knowledgeBaseId.asText(),
+                contentFingerprint.value(), purchaseDate);
+
+        return candidates.stream().map(this::toDomain).toList();
+    }
+
+    private Receipt toDomain(final ReceiptEntity entity) {
+        final String receiptId = entity.getReceiptId();
+
+        return mapToDomain.apply(new ReceiptRows(entity,
+                lineItems.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
+                adjustments.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
+                taxes.findAllByReceiptIdOrderByLineNumberAsc(receiptId),
+                validationFindings.findAllByReceiptIdOrderByFindingNumberAsc(receiptId)));
     }
 }

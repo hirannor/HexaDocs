@@ -7,6 +7,7 @@ import io.github.hirannor.hexadocs.infrastructure.aggregate.AggregateRoot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
@@ -21,12 +22,17 @@ import java.util.Objects;
  * A new receipt is {@link ReceiptValidationStatus#PENDING} until {@link #validate(ReceiptValidator)} records the
  * outcome of the deterministic checks. Validating never changes a printed value, and findings never reject the
  * receipt: they mark it {@link ReceiptValidationStatus#NEEDS_REVIEW}.
+ * <p>
+ * A new receipt's duplicate status is {@link ReceiptDuplicateStatus#PENDING} until
+ * {@link #checkDuplicates(ReceiptDuplicateDetector, Collection)} compares it with the earlier receipts of its
+ * knowledge base. A duplicate keeps its data and refers to the receipt it repeats.
  */
 public class Receipt extends AggregateRoot {
 
     private final ReceiptId id;
     private final DocumentId documentId;
     private final KnowledgeBaseId knowledgeBaseId;
+    private final ContentFingerprint contentFingerprint;
     private final String merchantName;
     private final LocalDate purchaseDate;
     private final LocalTime purchaseTime;
@@ -37,16 +43,20 @@ public class Receipt extends AggregateRoot {
     private final BigDecimal total;
     private ReceiptValidationStatus validationStatus;
     private List<ReceiptValidationFinding> validationFindings;
+    private ReceiptDuplicateStatus duplicateStatus;
+    private ReceiptId duplicateOf;
 
     Receipt(final ReceiptId id, final DocumentId documentId, final KnowledgeBaseId knowledgeBaseId,
-            final String merchantName, final LocalDate purchaseDate, final LocalTime purchaseTime,
-            final Currency currency, final List<ReceiptLineItem> lineItems,
+            final ContentFingerprint contentFingerprint, final String merchantName, final LocalDate purchaseDate,
+            final LocalTime purchaseTime, final Currency currency, final List<ReceiptLineItem> lineItems,
             final List<ReceiptAdjustment> adjustments, final List<ReceiptTax> taxes, final BigDecimal total,
             final ReceiptValidationStatus validationStatus,
-            final List<ReceiptValidationFinding> validationFindings) {
+            final List<ReceiptValidationFinding> validationFindings,
+            final ReceiptDuplicateStatus duplicateStatus, final ReceiptId duplicateOf) {
         this.id = Objects.requireNonNull(id);
         this.documentId = Objects.requireNonNull(documentId);
         this.knowledgeBaseId = Objects.requireNonNull(knowledgeBaseId);
+        this.contentFingerprint = Objects.requireNonNull(contentFingerprint);
         this.merchantName = merchantName;
         this.purchaseDate = purchaseDate;
         this.purchaseTime = purchaseTime;
@@ -57,6 +67,8 @@ public class Receipt extends AggregateRoot {
         this.total = total;
         this.validationStatus = Objects.requireNonNull(validationStatus);
         this.validationFindings = List.copyOf(Objects.requireNonNull(validationFindings));
+        this.duplicateStatus = Objects.requireNonNull(duplicateStatus);
+        this.duplicateOf = duplicateOf;
 
         if (this.lineItems.isEmpty() && total == null) {
             throw new IllegalArgumentException("Receipt has neither line items nor a total");
@@ -66,6 +78,8 @@ public class Receipt extends AggregateRoot {
             throw new IllegalArgumentException(
                     "A receipt has validation findings exactly when it needs review: " + validationStatus);
         }
+
+        requireConsistentDuplication(duplicateStatus, duplicateOf);
     }
 
     public static ReceiptBuilder empty() {
@@ -74,13 +88,15 @@ public class Receipt extends AggregateRoot {
 
     /**
      * Creates the receipt of a document from its extracted values. It is {@link ReceiptValidationStatus#PENDING}
-     * until {@link #validate(ReceiptValidator)} is called.
+     * until {@link #validate(ReceiptValidator)} is called, and {@link ReceiptDuplicateStatus#PENDING} until
+     * {@link #checkDuplicates(ReceiptDuplicateDetector, Collection)} is called.
      *
      * @throws IllegalArgumentException if the receipt has neither line items nor a total
      */
     public static Receipt create(final CreateReceipt command) {
         return new ReceiptBuilder().id(ReceiptId.generate()).documentId(command.documentId())
-                .knowledgeBaseId(command.knowledgeBaseId()).merchantName(command.merchantName())
+                .knowledgeBaseId(command.knowledgeBaseId()).contentFingerprint(command.contentFingerprint())
+                .merchantName(command.merchantName())
                 .purchaseDate(command.purchaseDate()).purchaseTime(command.purchaseTime())
                 .currency(command.currency()).lineItems(command.lineItems()).adjustments(command.adjustments())
                 .taxes(command.taxes()).total(command.total()).create();
@@ -99,6 +115,36 @@ public class Receipt extends AggregateRoot {
         this.validationFindings = outcome.findings();
     }
 
+    /**
+     * Compares the receipt with earlier receipts and records whether it repeats one of them, replacing any earlier
+     * outcome. No printed value is changed, and a duplicate is kept.
+     *
+     * @param detector   the duplicate rules
+     * @param candidates the earlier receipts of the knowledge base, earliest stored first
+     */
+    public void checkDuplicates(final ReceiptDuplicateDetector detector, final Collection<Receipt> candidates) {
+        final ReceiptDuplication outcome = Objects.requireNonNull(detector).detect(this, candidates);
+
+        requireConsistentDuplication(outcome.status(), outcome.original());
+
+        this.duplicateStatus = outcome.status();
+        this.duplicateOf = outcome.original();
+    }
+
+    private void requireConsistentDuplication(final ReceiptDuplicateStatus status, final ReceiptId original) {
+        final boolean duplicate = status == ReceiptDuplicateStatus.SUSPECTED
+                || status == ReceiptDuplicateStatus.CONFIRMED;
+
+        if (duplicate != (original != null)) {
+            throw new IllegalArgumentException(
+                    "A receipt refers to an original exactly when it is a duplicate: " + status);
+        }
+
+        if (id.equals(original)) {
+            throw new IllegalArgumentException("A receipt can't be a duplicate of itself: " + id.asText());
+        }
+    }
+
     public ReceiptId id() {
         return id;
     }
@@ -109,6 +155,13 @@ public class Receipt extends AggregateRoot {
 
     public KnowledgeBaseId knowledgeBaseId() {
         return knowledgeBaseId;
+    }
+
+    /**
+     * The fingerprint of the file the receipt was extracted from.
+     */
+    public ContentFingerprint contentFingerprint() {
+        return contentFingerprint;
     }
 
     public String merchantName() {
@@ -152,5 +205,16 @@ public class Receipt extends AggregateRoot {
      */
     public List<ReceiptValidationFinding> validationFindings() {
         return validationFindings;
+    }
+
+    public ReceiptDuplicateStatus duplicateStatus() {
+        return duplicateStatus;
+    }
+
+    /**
+     * The earlier receipt this one repeats, or {@code null} unless the receipt is a suspected or confirmed duplicate.
+     */
+    public ReceiptId duplicateOf() {
+        return duplicateOf;
     }
 }

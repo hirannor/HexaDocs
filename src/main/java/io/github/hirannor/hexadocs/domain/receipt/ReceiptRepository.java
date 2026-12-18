@@ -1,7 +1,10 @@
 package io.github.hirannor.hexadocs.domain.receipt;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -24,4 +27,17 @@ public interface ReceiptRepository {
      * @return the receipt, or empty if none has been stored for the document
      */
     Optional<Receipt> findByDocumentId(final DocumentId documentId);
+
+    /**
+     * Finds the stored receipts of a knowledge base that a new receipt could duplicate: those extracted from a file
+     * with the same content fingerprint, and those with the same purchase date. Each comes with its line items,
+     * adjustments and taxes. Reads without a lock.
+     *
+     * @param knowledgeBaseId    the knowledge base to search
+     * @param contentFingerprint the fingerprint of the new receipt's file
+     * @param purchaseDate       the new receipt's purchase date, or {@code null} to match by fingerprint only
+     * @return the matching receipts, earliest stored first, empty if there are none
+     */
+    List<Receipt> findDuplicateCandidates(final KnowledgeBaseId knowledgeBaseId,
+                                          final ContentFingerprint contentFingerprint, final LocalDate purchaseDate);
 }

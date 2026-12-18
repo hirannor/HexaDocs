@@ -26,6 +26,11 @@
                 <constraints nullable="false"/>
             </column>
 
+            <!-- Lower-case hex SHA-256 of the file the receipt was extracted from; identical files share it. -->
+            <column name="CONTENT_FINGERPRINT" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+
             <column name="MERCHANT_NAME" type="TEXT"/>
 
             <column name="PURCHASE_DATE" type="DATE"/>
@@ -43,6 +48,14 @@
                 <constraints nullable="false"/>
             </column>
 
+            <!-- PENDING, UNIQUE, SUSPECTED or CONFIRMED. The domain sets the value, the column has no default. -->
+            <column name="DUPLICATE_STATUS" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- The earlier receipt a SUSPECTED or CONFIRMED duplicate repeats, NULL otherwise -->
+            <column name="DUPLICATE_OF_RECEIPT_ID" type="VARCHAR(64)"/>
+
             <column name="CREATED_AT" type="TIMESTAMP">
                 <constraints nullable="false"/>
             </column>
@@ -51,6 +64,21 @@
         <createIndex tableName="HEX_RECEIPTS" indexName="IDX_RECEIPT_KB">
             <column name="KNOWLEDGE_BASE_ID"/>
         </createIndex>
+
+        <!-- Duplicate candidates: the same file, or the same purchase date, in one knowledge base -->
+        <createIndex tableName="HEX_RECEIPTS" indexName="IDX_RECEIPT_KB_FINGERPRINT">
+            <column name="KNOWLEDGE_BASE_ID"/>
+            <column name="CONTENT_FINGERPRINT"/>
+        </createIndex>
+
+        <createIndex tableName="HEX_RECEIPTS" indexName="IDX_RECEIPT_KB_PURCHASE_DATE">
+            <column name="KNOWLEDGE_BASE_ID"/>
+            <column name="PURCHASE_DATE"/>
+        </createIndex>
+
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPTS" baseColumnNames="DUPLICATE_OF_RECEIPT_ID"
+                                 referencedTableName="HEX_RECEIPTS" referencedColumnNames="RECEIPT_ID"
+                                 constraintName="FK_RECEIPT_DUPLICATE_OF"/>
 
         <createSequence sequenceName="receipt_seq" startValue="1" incrementBy="5"/>
 

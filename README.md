@@ -28,6 +28,7 @@ HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs,
 - AI document classification into `GENERAL` or `RECEIPT`, and processing selected by document type
 - Structured receipt extraction: merchant, date, line items, discounts, taxes and total copied into relational tables, never calculated by the model
 - Deterministic receipt validation: required fields, plausible date and reconciliation of line totals, adjustments, taxes and total, stored as `VALID` or `NEEDS_REVIEW` with findings
+- Deterministic duplicate receipt detection within a knowledge base: an identical file is a `CONFIRMED` duplicate, a different file with matching receipt data a `SUSPECTED` one; both keep their document and refer to the original
 - NLP sentence chunking, embeddings with Ollama or OpenAI, pgvector and optional BM25 indexing
 - Live upload progress per document
 
@@ -155,7 +156,7 @@ The first start builds the application image and downloads the configured Ollama
 | Document | Contents |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Hexagonal architecture, packages, component diagram, adapter selection, event-driven design |
-| [Ingestion](docs/INGESTION.md) | Upload, media types, progress states, text extraction and OCR, image preprocessing, document classification, receipt extraction, chunking and indexing |
+| [Ingestion](docs/INGESTION.md) | Upload, media types, progress states, text extraction and OCR, image preprocessing, document classification, receipt extraction, validation and duplicate detection, chunking and indexing |
 | [Retrieval and Chat](docs/RETRIEVAL-AND-CHAT.md) | Query classification and rewriting, vector and hybrid retrieval, document-wide analysis, conversation memory |
 | [Event Delivery](docs/EVENT-DELIVERY.md) | Transactional outbox, routing, delivery guarantees, dead-lettering, [queue migration](docs/EVENT-DELIVERY.md#queue-migration-for-existing-rabbitmq-data), [DLQ replay](docs/EVENT-DELIVERY.md#replaying-dead-lettered-messages-manual), stalled job recovery |
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default, precedence, local vs. Docker Compose, AI provider profiles |
@@ -173,14 +174,14 @@ HexaDocs is under active development and not released yet. Only implemented capa
 |---|---|
 | 1 – Multi-format document ingestion | Done |
 | 2 – Intelligent document classification | Done (support for further document types planned) |
-| 3 – Structured document intelligence | Partly done: receipt extraction, storage and validation are implemented; normalization, categorization, duplicate detection and manual review are planned |
+| 3 – Structured document intelligence | Partly done: receipt extraction, storage, validation and duplicate detection are implemented; normalization, categorization and manual review are planned |
 | 4 – Structured analytics | Planned |
 | 5 – AI tool calling and MCP integration | Planned |
 | 6 – Automated reporting and workflows | Planned |
 
 ## Limitations
 
-- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right ([details](docs/INGESTION.md#limitations)).
+- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, and a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted ([details](docs/INGESTION.md#limitations)).
 - **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
 - **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).

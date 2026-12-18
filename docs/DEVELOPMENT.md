@@ -149,6 +149,26 @@ WHERE ID = '011-create-receipts' AND AUTHOR = 'hirannor'
 COMMIT;
 ```
 
+**Receipt duplicate detection** added `CONTENT_FINGERPRINT`, `DUPLICATE_STATUS`, `DUPLICATE_OF_RECEIPT_ID`, two indexes and a self-referencing foreign key to `HEX_RECEIPTS` (`011-create-receipts.xml`). Receipts stored earlier were never checked, so they become `PENDING`. Their files can't be fingerprinted in SQL, so they get the placeholder `legacy:<RECEIPT_ID>`. It is not a SHA-256 digest and never equals a real fingerprint, so these receipts take part only in data-based (`SUSPECTED`) matching. Nothing re-checks them, so they stay `PENDING`:
+
+```sql
+BEGIN;
+ALTER TABLE HEX_RECEIPTS ADD COLUMN CONTENT_FINGERPRINT VARCHAR(64);
+UPDATE HEX_RECEIPTS SET CONTENT_FINGERPRINT = 'legacy:' || RECEIPT_ID;
+ALTER TABLE HEX_RECEIPTS ALTER COLUMN CONTENT_FINGERPRINT SET NOT NULL;
+ALTER TABLE HEX_RECEIPTS ADD COLUMN DUPLICATE_STATUS VARCHAR(16) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE HEX_RECEIPTS ALTER COLUMN DUPLICATE_STATUS DROP DEFAULT;
+ALTER TABLE HEX_RECEIPTS ADD COLUMN DUPLICATE_OF_RECEIPT_ID VARCHAR(64);
+CREATE INDEX IDX_RECEIPT_KB_FINGERPRINT ON HEX_RECEIPTS (KNOWLEDGE_BASE_ID, CONTENT_FINGERPRINT);
+CREATE INDEX IDX_RECEIPT_KB_PURCHASE_DATE ON HEX_RECEIPTS (KNOWLEDGE_BASE_ID, PURCHASE_DATE);
+ALTER TABLE HEX_RECEIPTS ADD CONSTRAINT FK_RECEIPT_DUPLICATE_OF
+  FOREIGN KEY (DUPLICATE_OF_RECEIPT_ID) REFERENCES HEX_RECEIPTS (RECEIPT_ID);
+UPDATE DATABASECHANGELOG SET MD5SUM = NULL
+WHERE ID = '011-create-receipts' AND AUTHOR = 'hirannor'
+  AND FILENAME = 'adapter/persistence/ddl/1.0.0/011-create-receipts.xml';
+COMMIT;
+```
+
 **Moved event packages.** The same release moved the document pipeline's events into stage packages, which changes their type names in messages. Let running ingestion jobs finish before upgrading: messages still queued or in the outbox under the old names are dead-lettered as untrusted types, and their jobs wait for stall recovery to re-drive them. Any later move of an event class has the same effect and is noted here.
 
 Once HexaDocs is released, applied changesets become immutable and schema changes are added as new changesets.
