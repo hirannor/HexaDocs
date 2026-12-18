@@ -11,6 +11,7 @@ JPEG and PNG uploads are preprocessed before OCR (issue #10). This page records 
 - [Results](#results)
 - [Cost](#cost)
 - [Rerunning the measurement](#rerunning-the-measurement)
+- [Numeric field investigation](#numeric-field-investigation)
 
 PDF pages are not preprocessed: the PDF OCR fallback and its characterization tests are unchanged.
 
@@ -97,3 +98,44 @@ The evaluation is an opt-in test and is skipped by `mvnw verify` and CI. It need
 ```
 
 It writes the per-sample table to `target/ocr-evaluation/report.md` and the generated samples next to it. It fails if any clean sample loses more than 0.02 word recall, or if mean word recall does not improve by more than 0.05 over the baseline.
+
+## Numeric field investigation
+
+The [receipt suite](RAG-EVALUATION.md#baseline-results) found digit and separator errors in the OCR text of `receipt_2.png` and `receipt_3.png` ([#70](https://github.com/hirannor/HexaDocs/issues/70)). They were reproduced outside the application with the production preprocessing and the language data of the Docker image (`eng+hun` from the Ubuntu `tesseract-ocr-*` packages, which are the `tessdata_fast` models). Every error recorded in the issue was reproduced. The score was the number of 12 printed values per receipt (money amounts, dates, times, numbers) found exactly in the OCR text.
+
+**Decision:** the OCR configuration stays unchanged. No variant improved both receipts, and the samples use fonts that do not represent the target documents (Hungarian receipts in HUF and European receipts in EUR). Further tuning waits for representative samples.
+
+### Findings
+
+| Error | Cause |
+|---|---|
+| `2:34:17` read as `2:30:17` (receipt 2) | Unresolved. The `4` is printed clearly. The error appears only at upscaling targets 22 and 24 (the default), not without upscaling, at other targets, or with `tessdata_best`. The fast model is unstable on this font; no single setting causes it. |
+| `.` read as `,` or dropped, spaces inserted (receipt 2) | The font: its period is a tall diamond of about 2×4 pixels, close to its comma. Every tested variant misreads it, both models included. No generic OCR setting fixes it. The extraction and chat models repaired the values from context in the evaluation run. |
+| `0` read as `@` (receipt 3) | A slashed zero. The fast model confuses it with `@` at the default upscaling. `tessdata_best` reads it correctly at every tested target. |
+
+### Measured variants
+
+Printed values found, receipt 2 / receipt 3 (12 each):
+
+| Variant | Receipt 2 | Receipt 3 |
+|---|---|---|
+| Production (`eng+hun`, mode 1, target 24) | 6 | 9 |
+| No upscaling (target 0) | 7 | 11 |
+| Upscaling targets 21–72, 17 values | 4–10 | 7–12, the failing values change with the target |
+| Language `eng` only | 7 | 9 |
+| Page segmentation modes 3, 4, 6, 11 | 4–8 | 9 |
+| Tesseract `thresholding_method` 1 / 2 | 8 / 7 | 11 / 9 |
+| `user_defined_dpi` 300 / 400 | 6 | 9 |
+| `tessdata_best` `eng+hun`, targets 0–36, 7 values | 4–6 | 12 |
+
+- `tessdata_best` adds errors on receipt 2: it reads every period as a comma and inserts a digit into the total (`$1,725,772`).
+- The scores move with the upscaling target without a trend. Changing the target would fix these samples and break others, so it is not a generic fix.
+- The synthetic evaluation (`OcrPreprocessingEvaluationTest`) with `eng+hun`: baseline CER 0.217 and word recall 0.759, preprocessed 0.115 and 0.888, in line with the `eng` results above.
+
+### Not measured
+
+- `tessdata_best` on the synthetic evaluation, on the PDF OCR fallback (R01–R07), and its OCR time and image size. The run was stopped.
+- Receipts 1, 4 and 5 with `tessdata_best`. With the production configuration, they had no errors in purchase fields.
+- Real Hungarian and European receipts, where a comma is often the printed decimal separator. Whether the sample fonts are atypical for them is unconfirmed.
+
+`tessdata_best` is the first candidate to measure once representative samples exist. A switch would change the Dockerfile (the Ubuntu packages ship the fast models) and affect the PDF OCR fallback, so it needs the full regression.

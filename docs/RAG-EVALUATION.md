@@ -285,7 +285,7 @@ All four receipts are `VALID` and `UNIQUE`.
 
 **Confirmed problems:**
 
-- OCR digit and separator errors in receipts 2 and 3 (`2:34:17` read as `2:30:17`, `$29.00` as `$2900`, comma separators, `0` as `@`). One reached a chat answer (D04, H10) and a stored value. Follow-up: [#70](https://github.com/hirannor/HexaDocs/issues/70).
+- OCR digit and separator errors in receipts 2 and 3 (`2:34:17` read as `2:30:17`, `$29.00` as `$2900`, comma separators, `0` as `@`). One reached a chat answer (D04, H10) and a stored value. Investigated in [#70](https://github.com/hirannor/HexaDocs/issues/70): no generic OCR fix, see the [numeric field investigation](OCR-PREPROCESSING.md#numeric-field-investigation).
 - An ambiguous date and a missing merchant are stored as if certain. Follow-up: [#71](https://github.com/hirannor/HexaDocs/issues/71).
 - Answer generation mixes receipts in cross-receipt questions although the context is complete (H08) and invents cross-currency totals (B1).
 
