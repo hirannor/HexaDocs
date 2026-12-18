@@ -30,8 +30,10 @@ import java.util.function.Predicate;
  *     <li>{@link ReceiptProcessingRequested}: the receipt's structured data is extracted ({@link ReceiptExtracting}).
  *     </li>
  *     <li>{@link ReceiptExtracted}: the receipt is indexed for chat through the existing RAG pipeline, whose
- *     {@code DocumentVectorIndexed} completes the job. With indexing disabled the job completes at once. Either way a
- *     job only completes after the receipt has been stored, because {@link ReceiptExtracted} commits with it.</li>
+ *     {@code DocumentVectorIndexed} completes the job. A confirmed duplicate (the same file as an earlier receipt of
+ *     the knowledge base) is not indexed, so its content is retrievable only once, and its job completes at once; so
+ *     does every receipt's job with indexing disabled. Either way a job only completes after the receipt has been
+ *     stored, because {@link ReceiptExtracted} commits with it.</li>
  *     <li>{@link ReceiptExtractionFailed}: the job fails with the extraction error.</li>
  * </ul>
  * Both events may be delivered more than once. Events for a finished job are skipped, and a failure is ignored once
@@ -76,6 +78,14 @@ class ReceiptIngestionEventHandler {
     @EventListener
     void handle(final ReceiptExtracted event) {
         if (isSkipped(event, event.ingestionJobId(), IngestionJob::isFinished)) {
+            return;
+        }
+
+        if (event.confirmedDuplicate()) {
+            LOGGER.info("Confirmed duplicate receipt, completing without vector indexing | documentId={} | "
+                    + "ingestionJobId={}", event.documentId().asText(), event.ingestionJobId().asText());
+
+            completion.complete(event.ingestionJobId());
             return;
         }
 

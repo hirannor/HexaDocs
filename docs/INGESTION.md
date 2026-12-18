@@ -45,7 +45,8 @@ Processing by Document Type   ── strategy selected by the recorded document 
     ⇣                              ReceiptProcessingRequested (outbox)
   Receipt Extraction (RECEIPT)  ── chat model call outside any transaction, then commits
     ⇣                              receipt rows + validation status and findings + progress + ReceiptExtracted (outbox);
-                                   then indexing below, or Job COMPLETED when RECEIPT_INDEXING_ENABLED=false
+                                   then indexing below, or Job COMPLETED without indexing for a CONFIRMED
+                                   duplicate or when RECEIPT_INDEXING_ENABLED=false
     ↓
 Semantic Chunking
     ↓
@@ -133,7 +134,7 @@ Settings: [Configuration](CONFIGURATION.md#document-classification).
 | Document type | Strategy |
 |---|---|
 | `GENERAL` | Chunks and indexes the document ([below](#chunking-and-indexing)) |
-| `RECEIPT` | Publishes `ReceiptProcessingRequested`. The receipt context then runs [receipt extraction](#receipt-extraction), followed by indexing unless `RECEIPT_INDEXING_ENABLED=false` |
+| `RECEIPT` | Publishes `ReceiptProcessingRequested`. The receipt context then runs [receipt extraction](#receipt-extraction), followed by indexing unless the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection) or `RECEIPT_INDEXING_ENABLED=false` |
 
 If the strategy cannot be selected or run (for example, the document no longer exists), `DocumentProcessingFailed` fails the job.
 
@@ -147,7 +148,7 @@ A document classified as `RECEIPT` gets one more call to the chat provider (`Spr
 
 A value that is not printed is left empty; the model must not calculate. The output is parsed strictly: invalid JSON, an invalid date, time or currency code, a line item without a description, or a receipt with neither line items nor a total fails the job with that error. A receipt longer than `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` fails rather than being cut.
 
-The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat, or, with `RECEIPT_INDEXING_ENABLED=false`, the job completes without indexing. Check the values with read-only SQL:
+The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat. The job completes without indexing when the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection), and for every receipt with `RECEIPT_INDEXING_ENABLED=false`. Check the values with read-only SQL:
 
 ```sql
 SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.CURRENCY_CODE, r.TOTAL_AMOUNT,
@@ -218,7 +219,15 @@ Receipt data matches when:
 
 So two purchases at the same merchant on the same day with different totals are not flagged.
 
-A duplicate keeps its document and its data. `DUPLICATE_OF_RECEIPT_ID` refers to the original. Duplicates never fail the ingestion job, and they are indexed for chat like any other receipt. Nothing is excluded automatically: `CONFIRMED` marks a receipt that spending figures must not count, and `SUSPECTED` flags a receipt for review because it may be a genuine second purchase. Check the outcome with read-only SQL:
+A duplicate keeps its document and its data. `DUPLICATE_OF_RECEIPT_ID` refers to the original. Duplicates never fail the ingestion job. `CONFIRMED` marks a receipt that spending figures must not count, and `SUSPECTED` flags a receipt for review because it may be a genuine second purchase.
+
+Chat retrieval:
+
+- A `CONFIRMED` duplicate is not indexed for chat. Its job completes right after the receipt is stored, so the knowledge base has the file's chunks only once (the original's), and vector, BM25 and document-wide retrieval see the purchase once. The upload progress shows the document as ready like any other; the log line `Confirmed duplicate receipt, completing without vector indexing` names it.
+- `UNIQUE`, `SUSPECTED` and `PENDING` receipts are indexed like any other receipt (unless `RECEIPT_INDEXING_ENABLED=false`). A `SUSPECTED` receipt is never excluded automatically.
+- `ReceiptExtracted` carries the stored duplicate status, also when the receipt stage re-runs for an already stored receipt, so a redelivery or stall recovery makes the same decision.
+
+Check the outcome with read-only SQL:
 
 ```sql
 SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.TOTAL_AMOUNT, r.DUPLICATE_STATUS,
@@ -253,5 +262,5 @@ The indexing result is recorded with `DocumentVectorIndexed`, and the job comple
 - Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. Products are not normalized or categorized, and the stored data cannot be reviewed or corrected. Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
 - [Receipt validation](#receipt-validation) checks that the extracted figures agree with each other, not that they are right. A mistake that happens to reconcile passes: in a test, the model added a tax line that was not printed, and a receipt whose total was 0.50 above its line total became `VALID`. The model also decides which values are line items and adjustments, so a wrong split is flagged only if it breaks the arithmetic.
 - Validation cannot tell a receipt that is genuinely not itemized from one whose items were not extracted: with no line items the total is not reconciled and the receipt can be `VALID`. The receipt model has no subtotal, so subtotals are not checked. Validation runs once, at extraction. It can't be re-run yet, because there is no entry point for it, and a purchase date in a time zone ahead of the server can be reported as in the future.
-- [Receipt duplicate detection](#receipt-duplicate-detection) finds a re-photographed or re-scanned receipt only if OCR and the model extract the same merchant, date, currency and total both times; a misread value means `UNIQUE`. A `CONFIRMED` duplicate is still indexed for chat, so its chunks appear twice in retrieval. Receipts are compared in the order the receipt stage stores them. The message listener runs one consumer, so stages don't overlap; with more consumers, two identical uploads processed at the same moment could both be `UNIQUE`. Suspected duplicates cannot be resolved yet.
+- [Receipt duplicate detection](#receipt-duplicate-detection) finds a re-photographed or re-scanned receipt only if OCR and the model extract the same merchant, date, currency and total both times; a misread value means `UNIQUE`. A `CONFIRMED` duplicate that was indexed before confirmed duplicates were kept out of indexing keeps its chunks, and there is no entry point to remove them. A duplicate status can't be changed yet, so a `CONFIRMED` receipt never becomes searchable later. Receipts are compared in the order the receipt stage stores them. The message listener runs one consumer, so stages don't overlap; with more consumers, two identical uploads processed at the same moment could both be `UNIQUE`. Suspected duplicates cannot be resolved yet.
 - Changing the embedding model requires re-indexing, and changing its dimensions also a `vector_store` schema change ([Configuration](CONFIGURATION.md#openai-chat-and-embeddings)).
