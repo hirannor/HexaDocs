@@ -23,6 +23,7 @@ import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptId;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationCode;
@@ -144,6 +145,7 @@ class ReceiptExtractionServiceTest {
         assertThat(receipt.getValue().contentFingerprint()).isEqualTo(FILE_FINGERPRINT);
         assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
         assertThat(receipt.getValue().duplicateOf()).isNull();
+        assertThat(publishedExtracted().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
     }
 
     @Test
@@ -159,7 +161,7 @@ class ReceiptExtractionServiceTest {
         verify(receipts).save(receipt.capture());
         assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
         assertThat(receipt.getValue().duplicateOf()).isEqualTo(original.id());
-        verify(messages).publish(isA(ReceiptExtracted.class));
+        assertThat(publishedExtracted().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
         verify(messages, never()).publish(isA(ReceiptExtractionFailed.class));
         assertThat(locked.structuredDataStored()).isTrue();
     }
@@ -177,6 +179,7 @@ class ReceiptExtractionServiceTest {
         verify(receipts).save(receipt.capture());
         assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.SUSPECTED);
         assertThat(receipt.getValue().duplicateOf()).isEqualTo(original.id());
+        assertThat(publishedExtracted().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.SUSPECTED);
     }
 
     @Test
@@ -301,17 +304,37 @@ class ReceiptExtractionServiceTest {
         verifyNoInteractions(messages);
     }
 
-    @Test
-    void storedReceiptContinuesThePipelineWithoutExtractingAgain() {
+    @ParameterizedTest
+    @EnumSource(value = ReceiptDuplicateStatus.class, names = {"UNIQUE", "SUSPECTED", "CONFIRMED"})
+    void storedReceiptContinuesThePipelineWithItsDuplicateStatusWithoutExtractingAgain(
+            final ReceiptDuplicateStatus status) {
         when(ingestionJobs.findById(jobId)).thenReturn(Optional.of(job(JobStatus.RUNNING, true)));
+        final Receipt stored = Receipt.empty().id(ReceiptId.generate()).documentId(documentId)
+                .knowledgeBaseId(knowledgeBaseId).contentFingerprint(FILE_FINGERPRINT).merchantName("SHOP LTD")
+                .total(new BigDecimal("2.50")).duplicateStatus(status)
+                .duplicateOf(status == ReceiptDuplicateStatus.UNIQUE ? null : ReceiptId.generate()).create();
+        when(receipts.findByDocumentId(documentId)).thenReturn(Optional.of(stored));
 
         service.extract(command());
 
-        verifyNoInteractions(extractor, documentTexts, documentStorage, receipts, transactionManager);
+        verifyNoInteractions(extractor, documentTexts, documentStorage, transactionManager);
+        verify(receipts, never()).save(any());
         verify(ingestionJobs, never()).findByIdForUpdate(any());
-        final ArgumentCaptor<ReceiptExtracted> event = ArgumentCaptor.forClass(ReceiptExtracted.class);
-        verify(messages).publish(event.capture());
-        assertThat(event.getValue().ingestionJobId()).isEqualTo(jobId);
+        final ReceiptExtracted event = publishedExtracted();
+        assertThat(event.ingestionJobId()).isEqualTo(jobId);
+        assertThat(event.documentId()).isEqualTo(documentId);
+        assertThat(event.duplicateStatus()).isEqualTo(status);
+    }
+
+    @Test
+    void storedReceiptThatCannotBeFoundFailsTheStage() {
+        when(ingestionJobs.findById(jobId)).thenReturn(Optional.of(job(JobStatus.RUNNING, true)));
+        when(receipts.findByDocumentId(documentId)).thenReturn(Optional.empty());
+
+        service.extract(command());
+
+        assertFailed("Stored receipt not found for documentId: " + documentId.asText());
+        verifyNoInteractions(extractor);
     }
 
     @ParameterizedTest
@@ -385,6 +408,12 @@ class ReceiptExtractionServiceTest {
         verify(messages).publish(failed.capture());
         assertThat(failed.getValue().ingestionJobId()).isEqualTo(jobId);
         assertThat(failed.getValue().error()).isEqualTo(error);
+    }
+
+    private ReceiptExtracted publishedExtracted() {
+        final ArgumentCaptor<ReceiptExtracted> event = ArgumentCaptor.forClass(ReceiptExtracted.class);
+        verify(messages).publish(event.capture());
+        return event.getValue();
     }
 
     private ExtractReceipt command() {

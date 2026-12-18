@@ -16,6 +16,7 @@ import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateDetector;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidator;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
@@ -43,7 +44,8 @@ import java.util.stream.Collectors;
  * <ul>
  *     <li>A finished job is skipped without a model call or an event.</li>
  *     <li>A job whose structured data is already stored (redelivery, stall recovery) skips the extractor and publishes
- *     {@link ReceiptExtracted} again, so the pipeline continues from the stored receipt.</li>
+ *     {@link ReceiptExtracted} again with the stored receipt's duplicate status, so the pipeline continues from the
+ *     stored receipt and a re-run makes the same indexing decision.</li>
  * </ul>
  * Any failure publishes {@link ReceiptExtractionFailed} after the transaction has rolled back.
  * <p>
@@ -55,7 +57,8 @@ import java.util.stream.Collectors;
  * {@link ContentFingerprint} is computed. In the result transaction, after the job row is locked, the earlier
  * receipts of the knowledge base with the same fingerprint or purchase date are loaded and the domain's
  * {@link ReceiptDuplicateDetector} records whether the receipt is a confirmed or suspected duplicate. The status is
- * stored with the receipt; a duplicate is kept, never fails the stage and continues like any other receipt.
+ * stored with the receipt and carried by {@link ReceiptExtracted}. A duplicate is kept and never fails the stage; the
+ * next stage keeps a confirmed duplicate out of chat retrieval.
  */
 @Service
 class ReceiptExtractionService implements ReceiptExtracting {
@@ -106,11 +109,17 @@ class ReceiptExtractionService implements ReceiptExtracting {
             }
 
             if (current.structuredDataStored()) {
+                final ReceiptDuplicateStatus duplicateStatus = receipts.findByDocumentId(command.documentId())
+                        .map(Receipt::duplicateStatus)
+                        .orElseThrow(() -> new IllegalStateException("Stored receipt not found for documentId: "
+                                + command.documentId().asText()));
+
                 LOGGER.info("Receipt already stored, continuing without extraction | documentId={} | "
-                        + "ingestionJobId={}", command.documentId().asText(), command.ingestionJobId().asText());
+                                + "ingestionJobId={} | duplicateStatus={}", command.documentId().asText(),
+                        command.ingestionJobId().asText(), duplicateStatus);
 
                 messages.publish(ReceiptExtracted.record(command.ingestionJobId(), command.documentId(),
-                        command.knowledgeBaseId()));
+                        command.knowledgeBaseId(), duplicateStatus));
                 return;
             }
 
@@ -159,7 +168,7 @@ class ReceiptExtractionService implements ReceiptExtracting {
                 receipts.save(receipt);
 
                 messages.publish(ReceiptExtracted.record(command.ingestionJobId(), command.documentId(),
-                        command.knowledgeBaseId()));
+                        command.knowledgeBaseId(), receipt.duplicateStatus()));
 
                 return true;
             }));

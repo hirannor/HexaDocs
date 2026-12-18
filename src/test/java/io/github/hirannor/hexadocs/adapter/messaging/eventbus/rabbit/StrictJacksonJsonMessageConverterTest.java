@@ -1,9 +1,11 @@
 package io.github.hirannor.hexadocs.adapter.messaging.eventbus.rabbit;
 
+import io.github.hirannor.hexadocs.application.receipt.service.ReceiptExtracted;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobStarted;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
@@ -40,5 +42,36 @@ class StrictJacksonJsonMessageConverterTest {
                         KnowledgeBaseId.generate());
 
         assertThat(converter.fromMessage(converter.toMessage(event, new MessageProperties()))).isEqualTo(event);
+    }
+
+    @Test
+    void receiptExtractedRoundTripsWithItsDuplicateStatus() {
+        final StrictJacksonJsonMessageConverter receiptConverter =
+                new StrictJacksonJsonMessageConverter(ReceiptExtracted.class.getPackageName());
+        final ReceiptExtracted event = ReceiptExtracted.record(IngestionJobId.generate(), DocumentId.generate(),
+                KnowledgeBaseId.generate(), ReceiptDuplicateStatus.CONFIRMED);
+
+        assertThat(receiptConverter.fromMessage(receiptConverter.toMessage(event, new MessageProperties())))
+                .isEqualTo(event);
+    }
+
+    @Test
+    void receiptExtractedRecordedWithoutADuplicateStatusIsReadWithNone() {
+        final StrictJacksonJsonMessageConverter receiptConverter =
+                new StrictJacksonJsonMessageConverter(ReceiptExtracted.class.getPackageName());
+        final ReceiptExtracted current = ReceiptExtracted.record(IngestionJobId.generate(), DocumentId.generate(),
+                KnowledgeBaseId.generate(), ReceiptDuplicateStatus.UNIQUE);
+        final Message written = receiptConverter.toMessage(current, new MessageProperties());
+        final String legacyBody = new String(written.getBody(), StandardCharsets.UTF_8)
+                .replace(",\"duplicateStatus\":\"UNIQUE\"", "");
+
+        final Object read = receiptConverter.fromMessage(
+                new Message(legacyBody.getBytes(StandardCharsets.UTF_8), written.getMessageProperties()));
+
+        assertThat(legacyBody).doesNotContain("duplicateStatus");
+        assertThat(read).isInstanceOfSatisfying(ReceiptExtracted.class, event -> {
+            assertThat(event.ingestionJobId()).isEqualTo(current.ingestionJobId());
+            assertThat(event.duplicateStatus()).isNull();
+        });
     }
 }

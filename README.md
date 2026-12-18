@@ -28,7 +28,7 @@ HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs,
 - AI document classification into `GENERAL` or `RECEIPT`, and processing selected by document type
 - Structured receipt extraction: merchant, date, line items, discounts, taxes and total copied into relational tables, never calculated by the model
 - Deterministic receipt validation: required fields, plausible date and reconciliation of line totals, adjustments, taxes and total, stored as `VALID` or `NEEDS_REVIEW` with findings
-- Deterministic duplicate receipt detection within a knowledge base: an identical file is a `CONFIRMED` duplicate, a different file with matching receipt data a `SUSPECTED` one; both keep their document and refer to the original
+- Deterministic duplicate receipt detection within a knowledge base: an identical file is a `CONFIRMED` duplicate, a different file with matching receipt data a `SUSPECTED` one; both keep their document and refer to the original, and a `CONFIRMED` duplicate is not indexed again for chat
 - NLP sentence chunking, embeddings with Ollama or OpenAI, pgvector and optional BM25 indexing
 - Live upload progress per document
 

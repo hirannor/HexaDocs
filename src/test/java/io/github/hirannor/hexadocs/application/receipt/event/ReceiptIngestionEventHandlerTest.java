@@ -16,10 +16,12 @@ import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.JobStatus;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Instant;
@@ -73,9 +75,11 @@ class ReceiptIngestionEventHandlerTest {
         verify(extracting).extract(org.mockito.ArgumentMatchers.any());
     }
 
-    @Test
-    void extractedReceiptIsIndexedWhenIndexingIsEnabled() {
-        handler(true).handle(ReceiptExtracted.record(jobId, documentId, knowledgeBaseId));
+    @ParameterizedTest
+    @EnumSource(value = ReceiptDuplicateStatus.class, names = {"UNIQUE", "SUSPECTED", "PENDING"})
+    void extractedReceiptThatIsNotAConfirmedDuplicateIsIndexedWhenIndexingIsEnabled(
+            final ReceiptDuplicateStatus status) {
+        handler(true).handle(extracted(status));
 
         final ArgumentCaptor<IndexDocument> command = ArgumentCaptor.forClass(IndexDocument.class);
         verify(indexing).index(command.capture());
@@ -86,8 +90,25 @@ class ReceiptIngestionEventHandlerTest {
     }
 
     @Test
+    void extractedEventWithoutADuplicateStatusIsIndexedAsBefore() {
+        handler(true).handle(extracted(null));
+
+        verify(indexing).index(org.mockito.ArgumentMatchers.any());
+        verifyNoInteractions(completing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void confirmedDuplicateCompletesTheJobWithoutIndexing(final boolean indexingEnabled) {
+        handler(indexingEnabled).handle(extracted(ReceiptDuplicateStatus.CONFIRMED));
+
+        verify(completing).complete(jobId);
+        verifyNoInteractions(indexing);
+    }
+
+    @Test
     void extractedReceiptCompletesTheJobWithoutIndexingWhenIndexingIsDisabled() {
-        handler(false).handle(ReceiptExtracted.record(jobId, documentId, knowledgeBaseId));
+        handler(false).handle(extracted(ReceiptDuplicateStatus.UNIQUE));
 
         verify(completing).complete(jobId);
         verifyNoInteractions(indexing);
@@ -119,7 +140,7 @@ class ReceiptIngestionEventHandlerTest {
         final ReceiptIngestionEventHandler handler = handler(false);
 
         handler.handle(ReceiptProcessingRequested.record(jobId, documentId, knowledgeBaseId));
-        handler.handle(ReceiptExtracted.record(jobId, documentId, knowledgeBaseId));
+        handler.handle(extracted(ReceiptDuplicateStatus.UNIQUE));
         handler.handle(ReceiptExtractionFailed.record(jobId, "error"));
 
         verifyNoInteractions(extracting, indexing, completing, failing);
@@ -128,6 +149,10 @@ class ReceiptIngestionEventHandlerTest {
     private ReceiptIngestionEventHandler handler(final boolean indexingEnabled) {
         return new ReceiptIngestionEventHandler(displaying, completing, failing, indexing, extracting,
                 new ReceiptProcessingProperties(indexingEnabled));
+    }
+
+    private ReceiptExtracted extracted(final ReceiptDuplicateStatus duplicateStatus) {
+        return ReceiptExtracted.record(jobId, documentId, knowledgeBaseId, duplicateStatus);
     }
 
     private IngestionJob job(final JobStatus status, final boolean structuredDataStored) {
