@@ -81,6 +81,9 @@ public class ReceiptEntity {
     @Column(name = "DUPLICATE_OF_RECEIPT_ID", length = 64)
     private String duplicateOfReceiptId;
 
+    @Column(name = "REVIEWED_AT")
+    private Instant reviewedAt;
+
     @Column(name = "CREATED_AT",
             nullable = false)
     private Instant createdAt;
@@ -190,6 +193,14 @@ public class ReceiptEntity {
 
     public void setDuplicateOfReceiptId(final String duplicateOfReceiptId) {
         this.duplicateOfReceiptId = duplicateOfReceiptId;
+    }
+
+    public Instant getReviewedAt() {
+        return reviewedAt;
+    }
+
+    public void setReviewedAt(final Instant reviewedAt) {
+        this.reviewedAt = reviewedAt;
     }
 
     public Instant getCreatedAt() {

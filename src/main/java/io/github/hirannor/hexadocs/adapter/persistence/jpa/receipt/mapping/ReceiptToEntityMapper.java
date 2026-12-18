@@ -42,6 +42,7 @@ public class ReceiptToEntityMapper implements Function<Receipt, ReceiptEntity> {
         entity.setDuplicateStatus(mapDuplicateStatus.apply(receipt.duplicateStatus()));
         entity.setDuplicateOfReceiptId(Optional.ofNullable(receipt.duplicateOf()).map(ReceiptId::asText)
                 .orElse(null));
+        entity.setReviewedAt(receipt.reviewedAt());
         entity.setCreatedAt(Instant.now());
 
         return entity;

@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -64,6 +65,62 @@ class ReceiptProductResolver {
     }
 
     /**
+     * Finds the products that stored mappings give to printed names, the merchant's mapping before the one for any
+     * merchant, without calling the normalizer. Runs without a transaction of its own.
+     *
+     * @param merchantName the merchant name as printed, or {@code null}
+     * @param printedNames the product names as printed; blank ones are ignored
+     * @return the stored product of each printed name that has one
+     */
+    Map<String, NormalizedProduct> findStored(final String merchantName, final Collection<String> printedNames) {
+        final Map<String, ProductMappingKey> keysByPrintedName = new LinkedHashMap<>();
+
+        printedNames.stream().filter(name -> name != null && !name.isBlank())
+                .forEach(name -> keysByPrintedName.put(name, ProductMappingKey.of(name, merchantName)));
+
+        final Map<ProductMappingKey, NormalizedProduct> stored = storedProducts(keysByPrintedName.values());
+        final Map<String, NormalizedProduct> found = new LinkedHashMap<>();
+
+        keysByPrintedName.forEach((name, key) -> {
+            if (stored.containsKey(key)) {
+                found.put(name, stored.get(key));
+            }
+        });
+
+        return found;
+    }
+
+    /**
+     * Looks the keys up in the stored mappings: the product of each key that has a mapping at its merchant or, failing
+     * that, one for any merchant.
+     */
+    private Map<ProductMappingKey, NormalizedProduct> storedProducts(final Collection<ProductMappingKey> keys) {
+        final Set<ProductMappingKey> lookupKeys = new LinkedHashSet<>();
+        keys.forEach(key -> {
+            lookupKeys.add(key);
+            lookupKeys.add(key.withoutMerchant());
+        });
+
+        if (lookupKeys.isEmpty()) {
+            return Map.of();
+        }
+
+        final Map<ProductMappingKey, NormalizedProduct> stored = mappings.findAllByKeys(lookupKeys).stream()
+                .collect(Collectors.toMap(ProductMapping::key, ProductMapping::product, (first, second) -> first));
+        final Map<ProductMappingKey, NormalizedProduct> products = new HashMap<>();
+
+        keys.forEach(key -> {
+            final NormalizedProduct known = stored.getOrDefault(key, stored.get(key.withoutMerchant()));
+
+            if (known != null) {
+                products.put(key, known);
+            }
+        });
+
+        return products;
+    }
+
+    /**
      * Resolves the products of the line items from the stored mappings and, for unknown names, the normalizer. Runs
      * outside any transaction. Stores nothing.
      *
@@ -84,28 +141,11 @@ class ReceiptProductResolver {
             firstPrintedName.putIfAbsent(key, item.description());
         }
 
-        final Set<ProductMappingKey> lookupKeys = new LinkedHashSet<>();
-        firstPrintedName.keySet().forEach(key -> {
-            lookupKeys.add(key);
-            lookupKeys.add(key.withoutMerchant());
-        });
-
-        final Map<ProductMappingKey, NormalizedProduct> stored = lookupKeys.isEmpty() ? Map.of()
-                : mappings.findAllByKeys(lookupKeys).stream()
-                .collect(Collectors.toMap(ProductMapping::key, ProductMapping::product, (first, second) -> first));
-
-        final Map<ProductMappingKey, NormalizedProduct> products = new HashMap<>();
-        final List<ProductMappingKey> unknown = new ArrayList<>();
-
-        firstPrintedName.keySet().forEach(key -> {
-            final NormalizedProduct known = stored.getOrDefault(key, stored.get(key.withoutMerchant()));
-
-            if (known == null) {
-                unknown.add(key);
-            } else {
-                products.put(key, known);
-            }
-        });
+        final Map<ProductMappingKey, NormalizedProduct> products = new HashMap<>(
+                storedProducts(firstPrintedName.keySet()));
+        final List<ProductMappingKey> unknown = firstPrintedName.keySet().stream()
+                .filter(key -> !products.containsKey(key))
+                .toList();
 
         final List<ProductMapping> newMappings = unknown.isEmpty() ? List.of()
                 : normalizeUnknown(merchantName, unknown, firstPrintedName, products);

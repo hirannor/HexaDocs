@@ -60,6 +60,7 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
                         .toList())
                 .duplicateStatus(mapDuplicateStatus.apply(entity.getDuplicateStatus()))
                 .duplicateOf(Optional.ofNullable(entity.getDuplicateOfReceiptId()).map(ReceiptId::from).orElse(null))
+                .reviewedAt(entity.getReviewedAt())
                 .create();
     }
 

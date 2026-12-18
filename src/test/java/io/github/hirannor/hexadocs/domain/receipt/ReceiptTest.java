@@ -281,6 +281,181 @@ class ReceiptTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void correctionReplacesTheValuesValidatesAgainAndRecordsTheReview() {
+        final ReceiptValidator validator = validator();
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("3.00"))), new BigDecimal("3.00"));
+        receipt.validate(validator);
+        receipt.checkDuplicates(new ReceiptDuplicateDetector(), List.of());
+        final Instant reviewedAt = Instant.parse("2026-12-18T10:00:00Z");
+
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.NEEDS_REVIEW);
+        assertThat(receipt.reviewed()).isFalse();
+
+        receipt.correct(CorrectReceipt.issue("CORNER SHOP", LocalDate.of(2026, 12, 16), LocalTime.of(9, 30),
+                Currency.getInstance("EUR"), List.of(milk(new BigDecimal("2.50"))), new BigDecimal("2.50")),
+                validator, reviewedAt);
+
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
+        assertThat(receipt.validationFindings()).isEmpty();
+        assertThat(receipt.merchantName()).isEqualTo("CORNER SHOP");
+        assertThat(receipt.purchaseDate()).isEqualTo(LocalDate.of(2026, 12, 16));
+        assertThat(receipt.purchaseTime()).isEqualTo(LocalTime.of(9, 30));
+        assertThat(receipt.total()).isEqualTo(new BigDecimal("2.50"));
+        assertThat(receipt.lineItems()).extracting(ReceiptLineItem::lineTotal).containsExactly(new BigDecimal("2.50"));
+        assertThat(receipt.reviewed()).isTrue();
+        assertThat(receipt.reviewedAt()).isEqualTo(reviewedAt);
+        assertThat(receipt.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
+        assertThat(receipt.contentFingerprint()).isEqualTo(FINGERPRINT);
+    }
+
+    @Test
+    void aCorrectionThatStillDoesNotAddUpKeepsTheReceiptInReviewWithNewFindings() {
+        final ReceiptValidator validator = validator();
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("3.00"))), new BigDecimal("3.00"));
+        receipt.validate(validator);
+
+        receipt.correct(CorrectReceipt.issue("SHOP LTD", LocalDate.of(2026, 12, 17), null,
+                Currency.getInstance("EUR"), List.of(milk(new BigDecimal("2.50"))), new BigDecimal("9.99")),
+                validator, Instant.now());
+
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.NEEDS_REVIEW);
+        assertThat(receipt.validationFindings()).extracting(ReceiptValidationFinding::code)
+                .containsExactly(ReceiptValidationCode.TOTAL_MISMATCH);
+        assertThat(receipt.reviewed()).isTrue();
+    }
+
+    @Test
+    void anInvalidCorrectionChangesNothing() {
+        final ReceiptValidator validator = validator();
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("2.50"))), new BigDecimal("2.50"));
+        receipt.validate(validator);
+
+        assertThatThrownBy(() -> receipt.correct(CorrectReceipt.issue("OTHER", null, null, null, List.of(), null),
+                validator, Instant.now()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Receipt has neither line items nor a total");
+
+        assertThat(receipt.merchantName()).isEqualTo("SHOP LTD");
+        assertThat(receipt.lineItems()).hasSize(1);
+        assertThat(receipt.validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
+        assertThat(receipt.reviewed()).isFalse();
+    }
+
+    @Test
+    void aNormalizedReceiptNeedsNormalizedLineItemsInACorrection() {
+        final ReceiptValidator validator = validator();
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("2.50"))), new BigDecimal("2.50"));
+        receipt.normalizeProducts(item -> NormalizedProduct.of("Milk", FOOD));
+
+        assertThatThrownBy(() -> receipt.correct(CorrectReceipt.issue("SHOP LTD", null, null, null,
+                List.of(milk(new BigDecimal("2.50"))), new BigDecimal("2.50")), validator, Instant.now()))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        receipt.correct(CorrectReceipt.issue("SHOP LTD", null, null, null,
+                List.of(milk(new BigDecimal("2.50")).normalizedTo(NormalizedProduct.of("Milk", FOOD))),
+                new BigDecimal("2.50")), validator, Instant.now());
+
+        assertThat(receipt.lineItems()).allMatch(ReceiptLineItem::normalized);
+        assertThat(receipt.reviewed()).isTrue();
+    }
+
+    @Test
+    void changingAProductFilesEveryLineWithTheSamePrintedNameAndRecordsTheReview() {
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("2.50")),
+                ReceiptLineItem.of("  milk 1l ", null, null, null, new BigDecimal("1.00")),
+                ReceiptLineItem.of("SOAP", null, null, null, new BigDecimal("1.00"))), new BigDecimal("4.50"));
+        receipt.normalizeProducts(item -> NormalizedProduct.of(item.description().strip(), FOOD));
+        final Instant reviewedAt = Instant.parse("2026-12-18T11:00:00Z");
+
+        receipt.changeProduct(1, NormalizedProduct.of("Milk", HOUSEHOLD), reviewedAt);
+
+        assertThat(receipt.lineItems()).extracting(item -> item.product().category())
+                .containsExactly(HOUSEHOLD, HOUSEHOLD, FOOD);
+        assertThat(receipt.lineItems()).extracting(ReceiptLineItem::lineTotal)
+                .containsExactly(new BigDecimal("2.50"), new BigDecimal("1.00"), new BigDecimal("1.00"));
+        assertThat(receipt.reviewedAt()).isEqualTo(reviewedAt);
+    }
+
+    @Test
+    void changingAProductNeedsNormalizedLineItemsAndAnExistingLine() {
+        final Receipt receipt = shopReceipt(List.of(milk(new BigDecimal("2.50"))), new BigDecimal("2.50"));
+
+        assertThatThrownBy(() -> receipt.changeProduct(1, NormalizedProduct.of("Milk", FOOD), Instant.now()))
+                .isInstanceOf(ReceiptReviewConflict.class);
+
+        receipt.normalizeProducts(item -> NormalizedProduct.of("Milk", FOOD));
+
+        assertThatThrownBy(() -> receipt.changeProduct(0, NormalizedProduct.of("Milk", FOOD), Instant.now()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> receipt.changeProduct(2, NormalizedProduct.of("Milk", FOOD), Instant.now()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(receipt.reviewed()).isFalse();
+    }
+
+    @Test
+    void confirmingASuspectedDuplicateKeepsItsOriginal() {
+        final ReceiptId originalId = ReceiptId.generate();
+        final Receipt receipt = suspectedDuplicateOf(originalId);
+        final Instant reviewedAt = Instant.parse("2026-12-18T12:00:00Z");
+
+        receipt.confirmDuplicate(reviewedAt);
+
+        assertThat(receipt.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
+        assertThat(receipt.duplicateOf()).isEqualTo(originalId);
+        assertThat(receipt.reviewedAt()).isEqualTo(reviewedAt);
+    }
+
+    @Test
+    void dismissingASuspectedDuplicateMakesItUniqueWithoutAnOriginal() {
+        final Receipt receipt = suspectedDuplicateOf(ReceiptId.generate());
+
+        receipt.dismissDuplicate(Instant.parse("2026-12-18T12:00:00Z"));
+
+        assertThat(receipt.duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
+        assertThat(receipt.duplicateOf()).isNull();
+        assertThat(receipt.reviewed()).isTrue();
+    }
+
+    @Test
+    void onlyASuspectedDuplicateCanBeResolved() {
+        for (final ReceiptDuplicateStatus status : List.of(ReceiptDuplicateStatus.PENDING,
+                ReceiptDuplicateStatus.UNIQUE, ReceiptDuplicateStatus.CONFIRMED)) {
+            final Receipt receipt = Receipt.empty().id(ReceiptId.generate()).documentId(documentId)
+                    .knowledgeBaseId(knowledgeBaseId).contentFingerprint(FINGERPRINT).total(BigDecimal.ONE)
+                    .duplicateStatus(status)
+                    .duplicateOf(status == ReceiptDuplicateStatus.CONFIRMED ? ReceiptId.generate() : null).create();
+
+            assertThatThrownBy(() -> receipt.confirmDuplicate(Instant.now()))
+                    .isInstanceOf(ReceiptReviewConflict.class);
+            assertThatThrownBy(() -> receipt.dismissDuplicate(Instant.now()))
+                    .isInstanceOf(ReceiptReviewConflict.class);
+            assertThat(receipt.reviewed()).isFalse();
+            assertThat(receipt.duplicateStatus()).isEqualTo(status);
+        }
+    }
+
+    private Receipt suspectedDuplicateOf(final ReceiptId originalId) {
+        return Receipt.empty().id(ReceiptId.generate()).documentId(documentId).knowledgeBaseId(knowledgeBaseId)
+                .contentFingerprint(FINGERPRINT).total(BigDecimal.ONE)
+                .duplicateStatus(ReceiptDuplicateStatus.SUSPECTED).duplicateOf(originalId).create();
+    }
+
+    private static ReceiptValidator validator() {
+        return new ReceiptValidator(new BigDecimal("0.01"),
+                Clock.fixed(Instant.parse("2026-12-18T00:00:00Z"), ZoneOffset.UTC));
+    }
+
+    private static ReceiptLineItem milk(final BigDecimal lineTotal) {
+        return ReceiptLineItem.of("MILK 1L", new BigDecimal("2"), new BigDecimal("1.25"), null, lineTotal);
+    }
+
+    private Receipt shopReceipt(final List<ReceiptLineItem> lineItems, final BigDecimal total) {
+        return Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT, "SHOP LTD",
+                LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"), lineItems, List.of(), List.of(),
+                total));
+    }
+
     private Receipt receipt(final List<ReceiptLineItem> lineItems, final BigDecimal total) {
         return Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT, null, null, null, null,
                 lineItems,

@@ -91,7 +91,7 @@ The initial focus will be receipt processing.
 - [x] Structured data validation.
 - [x] Duplicate receipt detection.
 - [x] Relational persistence of extracted information.
-- [ ] Manual review and correction of extracted data.
+- [x] Manual review and correction of extracted data.
 - [x] Reusable product classification mappings.
 
 Structured extraction should remain extensible to additional

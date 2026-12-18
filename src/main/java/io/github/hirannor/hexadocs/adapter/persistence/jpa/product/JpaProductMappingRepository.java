@@ -38,6 +38,12 @@ class JpaProductMappingRepository implements ProductMappingRepository {
     }
 
     @Override
+    public void saveOrReplace(final ProductMapping mapping) {
+        mappings.upsert(mapping.id().asText(), mapping.key().printedName(), mapping.key().merchant(),
+                mapping.product().name(), mapping.product().category().value(), Instant.now());
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Optional<ProductMapping> findByKey(final ProductMappingKey key) {
         final Optional<ProductMappingEntity> found = key.anyMerchant()

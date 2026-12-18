@@ -5,11 +5,16 @@ import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.domain.product.NormalizedProduct;
 import io.github.hirannor.hexadocs.domain.product.ProductCategoryCode;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper;
+import io.github.hirannor.hexadocs.domain.receipt.CorrectReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateDetector;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptFilter;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptId;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptNotFound;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptTax;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationStatus;
@@ -30,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -345,6 +351,106 @@ class JpaReceiptRepositoryTest {
 
         assertThat(repository.findDuplicateCandidates(knowledgeBaseId, FINGERPRINT, null)).hasSize(1);
         verify(receipts, never()).findAllByKnowledgeBaseIdAndContentFingerprintOrPurchaseDate(any(), any(), any());
+    }
+
+    @Test
+    void updateChangesTheHeaderRowAndReplacesLineItemsAndFindingsAfterDeletingTheOldOnes() {
+        final Receipt receipt = validReceipt();
+        final ReceiptEntity stored = new ReceiptToEntityMapper().apply(receipt);
+        when(receipts.findForUpdateByReceiptId(receipt.id().asText())).thenReturn(Optional.of(stored));
+        final Instant reviewedAt = Instant.parse("2026-12-18T09:00:00Z");
+
+        receipt.correct(CorrectReceipt.issue("CORNER SHOP", LocalDate.of(2026, 12, 16), null,
+                Currency.getInstance("EUR"), List.of(ReceiptLineItem.of("TEA", null, null, null, new BigDecimal("3.00"))),
+                new BigDecimal("3.00")), validator(), reviewedAt);
+        repository.update(receipt);
+
+        assertThat(stored.getMerchantName()).isEqualTo("CORNER SHOP");
+        assertThat(stored.getPurchaseDate()).isEqualTo(LocalDate.of(2026, 12, 16));
+        assertThat(stored.getPurchaseTime()).isNull();
+        assertThat(stored.getCurrencyCode()).isEqualTo("EUR");
+        assertThat(stored.getTotalAmount()).isEqualTo(new BigDecimal("3.00"));
+        assertThat(stored.getValidationStatus()).isEqualTo(ReceiptValidationStatusEntity.VALID);
+        assertThat(stored.getReviewedAt()).isEqualTo(reviewedAt);
+        assertThat(stored.getReceiptId()).isEqualTo(receipt.id().asText());
+        assertThat(stored.getContentFingerprint()).isEqualTo(FINGERPRINT.value());
+
+        final InOrder inOrder = inOrder(lineItems, validationFindings);
+        inOrder.verify(lineItems).deleteAllByReceiptId(receipt.id().asText());
+        inOrder.verify(lineItems).saveAll(org.mockito.ArgumentMatchers.<Iterable<ReceiptLineItemEntity>>argThat(
+                rows -> java.util.stream.StreamSupport.stream(rows.spliterator(), false)
+                        .map(ReceiptLineItemEntity::getDescription).toList().equals(List.of("TEA"))));
+        verify(validationFindings).deleteAllByReceiptId(receipt.id().asText());
+        verify(validationFindings).saveAll(List.of());
+        verify(adjustments, never()).saveAll(any());
+        verify(taxes, never()).saveAll(any());
+    }
+
+    @Test
+    void updateStoresADuplicateDecisionOnTheHeaderRow() {
+        final Receipt original = receiptOf(DocumentId.generate());
+        final Receipt receipt = receipt();
+        receipt.checkDuplicates(new ReceiptDuplicateDetector(), List.of());
+        final ReceiptEntity stored = new ReceiptToEntityMapper().apply(receipt);
+        when(receipts.findForUpdateByReceiptId(receipt.id().asText())).thenReturn(Optional.of(stored));
+        final Receipt suspected = Receipt.empty().id(receipt.id()).documentId(documentId)
+                .knowledgeBaseId(knowledgeBaseId).contentFingerprint(FINGERPRINT).total(BigDecimal.TEN)
+                .duplicateStatus(ReceiptDuplicateStatus.SUSPECTED).duplicateOf(original.id()).create();
+
+        suspected.confirmDuplicate(Instant.parse("2026-12-18T09:00:00Z"));
+        repository.update(suspected);
+
+        assertThat(stored.getDuplicateStatus()).isEqualTo(ReceiptDuplicateStatusEntity.CONFIRMED);
+        assertThat(stored.getDuplicateOfReceiptId()).isEqualTo(original.id().asText());
+
+    }
+
+    @Test
+    void updateOfAReceiptThatWasNeverStoredFailsWithoutTouchingTheChildRows() {
+        final Receipt receipt = receipt();
+        when(receipts.findForUpdateByReceiptId(receipt.id().asText())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> repository.update(receipt)).isInstanceOf(ReceiptNotFound.class);
+
+        verify(lineItems, never()).deleteAllByReceiptId(any());
+        verify(lineItems, never()).saveAll(any());
+    }
+
+    @Test
+    void findByIdAndFindByIdForUpdateLoadTheReceiptWithItsReviewTime() {
+        final Receipt receipt = receipt();
+        final Instant reviewedAt = Instant.parse("2026-12-18T09:00:00Z");
+        final ReceiptEntity entity = new ReceiptToEntityMapper().apply(receipt);
+        entity.setReviewedAt(reviewedAt);
+        when(receipts.findByReceiptId(receipt.id().asText())).thenReturn(Optional.of(entity));
+        when(receipts.findForUpdateByReceiptId(receipt.id().asText())).thenReturn(Optional.of(entity));
+
+        assertThat(repository.findById(receipt.id())).map(Receipt::reviewedAt).contains(reviewedAt);
+        assertThat(repository.findByIdForUpdate(receipt.id())).map(Receipt::id).contains(receipt.id());
+        assertThat(repository.findById(ReceiptId.generate())).isEmpty();
+    }
+
+    @Test
+    void findAllWithoutCriteriaMatchesEveryStatusInEveryKnowledgeBase() {
+        final Receipt receipt = receipt();
+        when(receipts.findAllByStatuses(any(), any())).thenReturn(List.of(new ReceiptToEntityMapper().apply(receipt)));
+
+        final List<Receipt> found = repository.findAll(ReceiptFilter.of(null, null, null));
+
+        assertThat(found).extracting(Receipt::id).containsExactly(receipt.id());
+        verify(receipts).findAllByStatuses(List.of(ReceiptValidationStatusEntity.values()),
+                List.of(ReceiptDuplicateStatusEntity.values()));
+        verify(receipts, never()).findAllByKnowledgeBaseIdAndStatuses(any(), any(), any());
+    }
+
+    @Test
+    void findAllWithCriteriaMatchesOnlyThoseStatusesInTheKnowledgeBase() {
+        repository.findAll(ReceiptFilter.of(knowledgeBaseId, ReceiptValidationStatus.NEEDS_REVIEW,
+                ReceiptDuplicateStatus.SUSPECTED));
+
+        verify(receipts).findAllByKnowledgeBaseIdAndStatuses(knowledgeBaseId.asText(),
+                List.of(ReceiptValidationStatusEntity.NEEDS_REVIEW), List.of(ReceiptDuplicateStatusEntity.SUSPECTED));
+        verify(receipts, never()).findAllByStatuses(any(), any());
     }
 
     private Receipt receipt() {
