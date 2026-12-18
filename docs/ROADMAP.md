@@ -86,13 +86,13 @@ The initial focus will be receipt processing.
 - [x] Merchant and purchase information extraction.
 - [x] Receipt item and quantity extraction.
 - [x] Price, discount, and total amount extraction.
-- [ ] Product name normalization.
-- [ ] Automatic product categorization.
+- [x] Product name normalization.
+- [x] Automatic product categorization.
 - [x] Structured data validation.
 - [x] Duplicate receipt detection.
 - [x] Relational persistence of extracted information.
 - [ ] Manual review and correction of extracted data.
-- [ ] Reusable product classification mappings.
+- [x] Reusable product classification mappings.
 
 Structured extraction should remain extensible to additional
 document types, such as invoices and bank statements.

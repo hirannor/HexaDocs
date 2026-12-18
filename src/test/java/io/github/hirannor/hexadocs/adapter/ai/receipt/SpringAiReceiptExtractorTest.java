@@ -67,7 +67,7 @@ class SpringAiReceiptExtractorTest {
 
         final SpringAiConfigurationProperties properties = new SpringAiConfigurationProperties("spring-ai", null,
                 null, null, null, new SpringAiConfigurationProperties.ReceiptExtractorProperties("extractor-model",
-                0.0, 2048, MAX_INPUT_CHARACTERS));
+                0.0, 2048, MAX_INPUT_CHARACTERS), null);
 
         extractor = new SpringAiReceiptExtractor(chatClient, new ClasspathPromptProvider(), properties);
     }

@@ -27,7 +27,7 @@ Base package `io.github.hirannor.hexadocs`:
 
 | Package | Responsibility |
 |---|---|
-| `domain` | Aggregates (`Document`, `IngestionJob`, `KnowledgeBase`, `Conversation`, `Receipt`), value objects, domain events, business rules and repository interfaces |
+| `domain` | Aggregates (`Document`, `IngestionJob`, `KnowledgeBase`, `Conversation`, `Receipt`, `ProductMapping` with the `ProductCategory` reference data in `domain.product`), value objects, domain events, business rules and repository interfaces |
 | `application` | Use cases (inbound ports), outbound ports with their DTOs, application services, processing strategies and event handlers that orchestrate the pipeline |
 | `adapter` | Inbound adapters (REST, WebSocket, GUI, RabbitMQ listener) and outbound adapters (AI, persistence, messaging, media type detection, text extraction, OCR, chunking, query classification, file storage) |
 | `infrastructure` | Shared building blocks and technical interfaces: `AggregateRoot`, `Command`, `DomainEvent`, `ApplicationEvent`, `Message`, `MessagePublisher`, the transactional outbox's `OutboxRepository`, and `OcrEngine` |
@@ -42,7 +42,7 @@ Base package `io.github.hirannor.hexadocs`:
 | `adapter.ai.prompt` | `ClasspathPromptProvider`, `DefaultChatPromptFactory` | Prompt loading and chat prompt construction |
 | `adapter.ai.retrieval` | `SpringAiKnowledgeStore`, `SpringAiPgVectorDocumentContentReader`, `Bm25Search`, `ReciprocalRankFusion` and their result records | Vector and hybrid search, document content reading |
 | `adapter.ai.document` | `SpringAiDocumentClassifier` | Document classification |
-| `adapter.ai.receipt` | `SpringAiReceiptExtractor` | Structured receipt extraction |
+| `adapter.ai.receipt` | `SpringAiReceiptExtractor`, `SpringAiProductNormalizer` | Structured receipt extraction, product normalization and categorization |
 | `adapter.ai.vectorstore` | `VectorStoreConfigurationVerifier`, `VectorStoreConfigurationCheck` | Startup check of the embedding, `vector_store` and hybrid settings ([Configuration](CONFIGURATION.md#startup-checks)) |
 
 ## Components
@@ -88,6 +88,7 @@ flowchart TB
         RETRIEVAL[Vector / Hybrid Retrieval]
         DOC_CLASSIFIER[AI Document Classifier]
         RECEIPT_EXTRACTOR[AI Receipt Extractor]
+        PRODUCT_NORMALIZER[AI Product Normalizer]
         DETECTION[Media Type Detection]
         NLP[NLP Chunking]
         PDF[PDF Extraction]
@@ -120,6 +121,7 @@ flowchart TB
     PORTS --- RETRIEVAL
     PORTS ---|DocumentClassifier| DOC_CLASSIFIER
     PORTS ---|ReceiptExtractor| RECEIPT_EXTRACTOR
+    PORTS ---|ProductNormalizer| PRODUCT_NORMALIZER
     PORTS --- DETECTION
     PORTS --- NLP
     PORTS --- PDF
@@ -133,6 +135,7 @@ flowchart TB
     AI --> OPENAI[OpenAI API]
     DOC_CLASSIFIER -->|chat model| AI
     RECEIPT_EXTRACTOR -->|chat model, structured output| AI
+    PRODUCT_NORMALIZER -->|chat model, structured output| AI
     RETRIEVAL --> VECTOR[pgvector]
     RETRIEVAL --> BM25[ParadeDB / BM25]
     VECTOR --> PG[(PostgreSQL)]
@@ -159,7 +162,7 @@ flowchart TB
     class REST,STOMP,CONSUMER inbound
     class EVENTS,HANDLER,UC,APP,STRATEGY,DOM,PORTS,RECOVERY core
     class PUBLISHER_API,OUTBOX_API,OCR_API shared
-    class AI,RETRIEVAL,DOC_CLASSIFIER,RECEIPT_EXTRACTOR,DETECTION,NLP,PDF,IMAGE,TESS,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
+    class AI,RETRIEVAL,DOC_CLASSIFIER,RECEIPT_EXTRACTOR,PRODUCT_NORMALIZER,DETECTION,NLP,PDF,IMAGE,TESS,FILE,MSG,RELAY,DB,CLASSIFICATION,WS outbound
     class UI,UI_OUT,RABBIT_IN,RABBIT_OUT,DLQ,OLLAMA,OPENAI,VECTOR,BM25,TIKA,ICU,PDFBOX,OCR,FS,PG external
 
     style Inbound fill:#172638,stroke:#60a5fa,color:#ffffff
@@ -174,6 +177,7 @@ flowchart TB
 | Hybrid retrieval | `Bm25Search`, `ReciprocalRankFusion` inside `SpringAiKnowledgeStore` | `KnowledgeStore` |
 | AI document classifier | `SpringAiDocumentClassifier` | `DocumentClassifier` |
 | AI receipt extractor | `SpringAiReceiptExtractor` | `ReceiptExtractor` |
+| AI product normalizer | `SpringAiProductNormalizer` | `ProductNormalizer` |
 | Media type detection | `TikaMediaTypeDetector` | `MediaTypeDetector` |
 | PDF extraction | `HybridPdfTextExtractor` | `TextExtractor` (selected by media type) |
 | Image extraction | `OcrImageTextExtractor`, `ImagePreprocessor` | `TextExtractor` |

@@ -1,6 +1,6 @@
 # 📄 HexaDocs — Document Ingestion
 
-How an uploaded document becomes searchable knowledge: upload and media type detection, text extraction and OCR, document classification, processing by document type (including structured receipt extraction), chunking and indexing.
+How an uploaded document becomes searchable knowledge: upload and media type detection, text extraction and OCR, document classification, processing by document type (including structured receipt extraction and product normalization), chunking and indexing.
 
 [← Back to the README](../README.md)
 
@@ -17,6 +17,7 @@ How an uploaded document becomes searchable knowledge: upload and media type det
 - [Receipt extraction](#receipt-extraction)
 - [Receipt validation](#receipt-validation)
 - [Receipt duplicate detection](#receipt-duplicate-detection)
+- [Product normalization and categorization](#product-normalization-and-categorization)
 - [Chunking and indexing](#chunking-and-indexing)
 - [Failure behaviour](#failure-behaviour)
 - [Limitations](#limitations)
@@ -43,8 +44,9 @@ Document Classification       ── chat model call outside any transaction, th
 Processing by Document Type   ── strategy selected by the recorded document type:
                                  GENERAL → indexing below; RECEIPT → receipt branch:
     ⇣                              ReceiptProcessingRequested (outbox)
-  Receipt Extraction (RECEIPT)  ── chat model call outside any transaction, then commits
-    ⇣                              receipt rows + validation status and findings + progress + ReceiptExtracted (outbox);
+  Receipt Extraction (RECEIPT)  ── chat model calls outside any transaction (extraction, then product
+    ⇣                              normalization for names without a mapping), then commits new product mappings +
+                                   receipt rows + validation status and findings + progress + ReceiptExtracted (outbox);
                                    then indexing below, or Job COMPLETED without indexing for a CONFIRMED
                                    duplicate or when RECEIPT_INDEXING_ENABLED=false
     ↓
@@ -148,7 +150,7 @@ A document classified as `RECEIPT` gets one more call to the chat provider (`Spr
 
 A value that is not printed is left empty; the model must not calculate. The output is parsed strictly: invalid JSON, an invalid date, time or currency code, a line item without a description, or a receipt with neither line items nor a total fails the job with that error. A receipt longer than `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` fails rather than being cut.
 
-The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat. The job completes without indexing when the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection), and for every receipt with `RECEIPT_INDEXING_ENABLED=false`. Check the values with read-only SQL:
+The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), its line items' [products and categories](#product-normalization-and-categorization), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat. The job completes without indexing when the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection), and for every receipt with `RECEIPT_INDEXING_ENABLED=false`. Check the values with read-only SQL:
 
 ```sql
 SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.CURRENCY_CODE, r.TOTAL_AMOUNT,
@@ -159,13 +161,13 @@ ORDER BY r.CREATED_AT DESC, i.LINE_NUMBER;
 
 Settings: [Configuration](CONFIGURATION.md#receipt-extraction).
 
-> **Planned:** normalization, categorization and manual review of receipt data, and further document types, are on the [roadmap](ROADMAP.md) and not implemented.
+> **Planned:** manual review of receipt data and further document types are on the [roadmap](ROADMAP.md) and not implemented.
 
 ## Receipt validation
 
 Every receipt is validated once, right after extraction and before it is stored, with deterministic rules and exact decimal arithmetic (domain class `ReceiptValidator`, no model call). The outcome is written in the same transaction as the receipt rows, the job's progress and `ReceiptExtracted`:
 
-- `HEX_RECEIPTS.VALIDATION_STATUS` is `VALID` (every rule passed) or `NEEDS_REVIEW` (at least one finding). `PENDING` means never validated: a new receipt has it only in memory, and a receipt that was stored before validation existed shows it after the [schema reconciliation](DEVELOPMENT.md#schema-changes-before-the-first-release). That is the absence of validation, not a detected inconsistency.
+- `HEX_RECEIPTS.VALIDATION_STATUS` is `VALID` (every rule passed) or `NEEDS_REVIEW` (at least one finding). `PENDING` means never validated: a new receipt has it only in memory, before validation runs. That is the absence of validation, not a detected inconsistency.
 - Each finding is a row in `HEX_RECEIPT_VALIDATION_FINDINGS` (Liquibase `012-create-receipt-validation-findings.xml`) with a code, the line item it is about (empty for the receipt as a whole) and a message that names the figures.
 
 Findings never fail the ingestion job. A receipt that needs review is stored as extracted, is indexed unless `RECEIPT_INDEXING_ENABLED=false`, and its job completes. Validation never changes a value, never fills a missing one and never treats a missing amount as zero. A line discount that is not printed counts as no discount.
@@ -208,7 +210,7 @@ The first rule that matches decides. The original is the earliest stored receipt
 | `CONFIRMED` | The file content is identical (same fingerprint) to an earlier receipt's, whatever data was extracted from it |
 | `SUSPECTED` | A different file whose receipt data matches an earlier receipt that is not itself `CONFIRMED` (see below) |
 | `UNIQUE` | Nothing matched |
-| `PENDING` | Never checked: a receipt stored before duplicate detection existed ([schema reconciliation](DEVELOPMENT.md#schema-changes-before-the-first-release)) |
+| `PENDING` | Never checked: a new receipt has it only in memory, before duplicate detection runs |
 
 Receipt data matches when:
 
@@ -239,6 +241,48 @@ ORDER BY r.CREATED_AT DESC;
 
 > **Planned:** spending analytics that leave out `CONFIRMED` duplicates, and review of `SUSPECTED` ones, are on the [roadmap](ROADMAP.md) and not implemented.
 
+## Product normalization and categorization
+
+Every line item of a new receipt gets a normalized product name and a category. The printed values (description, quantity, prices, totals) and the validation outcome stay as extracted. Each item is stored with one complete product (`HEX_RECEIPT_LINE_ITEMS.PRODUCT_NAME` and `CATEGORY_CODE`). A receipt's items are either all normalized or, for line items stored before this existed, none.
+
+**Categories** are reference data in `HEX_PRODUCT_CATEGORIES` (Liquibase `013-create-product-categories.xml`): `FOOD`, `BEVERAGES`, `ALCOHOL`, `TOBACCO`, `HOUSEHOLD`, `PERSONAL_CARE`, `HEALTH`, `BABY`, `PET`, `CLOTHING`, `ELECTRONICS`, `LEISURE`, `TRANSPORT`, `SERVICES`, `DEPOSIT` (bottle and packaging deposit) and `OTHER`. The set is flat; changing it is a Liquibase change.
+
+**Mappings** in `HEX_PRODUCT_MAPPINGS` (`014-create-product-mappings.xml`) map a printed name to a product and category, and are reused for later receipts:
+
+- They are global: a mapping learned from one knowledge base is used in every other.
+- The key is the printed name and, optionally, the merchant, both compared after normalization: whitespace runs (also non-breaking spaces) become one space, the ends are trimmed, and the text is lower-cased with `Locale.ROOT`. Punctuation, digits and accents count, and there is no fuzzy matching, so `TEJ 2,8%  1L` matches `tej 2,8% 1l`, but `TEJ 2.8% 1L` does not. A blank merchant counts as none.
+- Lookup uses the receipt's merchant's mapping first, then the mapping for any merchant (`MERCHANT_KEY` empty).
+
+**Resolution** runs in the receipt stage after validation, before the result transaction:
+
+1. Every distinct printed name (by key) is looked up. A known name needs no model call.
+2. The unknown names of the receipt go to the chat provider in one call (`SpringAiProductNormalizer`, port `ProductNormalizer`, Spring AI structured output). The model gets the merchant, the category codes and names and the numbered printed names, and must return exactly one entry per number: the printed name copied, a short generic English product name without brand, size or price, and one category code. A missing, repeated or unexpected number, a different echoed name or a blank product name fails the stage.
+3. A returned category from the set, `OTHER` included, becomes a new mapping. It is stored under the receipt's merchant when one is printed, otherwise for any merchant. A category outside the set (or none) files the item under `OTHER` without a mapping, with a warning in the log, so that name goes to the model again on the next receipt.
+
+A receipt without line items makes no lookup and no model call.
+
+**Storing.** The new mappings are inserted in the receipt's result transaction, after the job and knowledge base locks and the duplicate check, and before the receipt rows. They are inserted in key order with `INSERT … ON CONFLICT DO NOTHING` on the unique key (`UNIQUE NULLS NOT DISTINCT (PRINTED_NAME_KEY, MERCHANT_KEY)`). When two receipts learn the same key at the same time, the first committed mapping wins: the other insert waits for it, inserts nothing, re-reads the stored mapping in the same transaction and uses its product for the receipt, so receipt rows always agree with the mapping. Key order makes a deadlock between two such receipts unlikely but not impossible; a deadlock fails the stage like any other database error. A late or duplicate result stores no mapping. A `CONFIRMED` duplicate is normalized like any other receipt.
+
+Check the outcome with read-only SQL:
+
+```sql
+-- Line items with their product and category
+SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, i.DESCRIPTION, i.PRODUCT_NAME, c.CODE, c.NAME, i.LINE_TOTAL
+FROM HEX_RECEIPTS r
+JOIN HEX_RECEIPT_LINE_ITEMS i ON i.RECEIPT_ID = r.RECEIPT_ID
+LEFT JOIN HEX_PRODUCT_CATEGORIES c ON c.CODE = i.CATEGORY_CODE
+ORDER BY r.CREATED_AT DESC, i.LINE_NUMBER;
+
+-- Stored mappings (an empty MERCHANT_KEY applies to every merchant)
+SELECT m.PRINTED_NAME_KEY, m.MERCHANT_KEY, m.PRODUCT_NAME, m.CATEGORY_CODE, m.CREATED_AT
+FROM HEX_PRODUCT_MAPPINGS m
+ORDER BY m.PRINTED_NAME_KEY, m.MERCHANT_KEY NULLS FIRST;
+```
+
+Settings: [Configuration](CONFIGURATION.md#product-normalization).
+
+> **Planned:** manual review and editing of mappings and categories is on the [roadmap](ROADMAP.md) and not implemented.
+
 ## Chunking and indexing
 
 - **Chunking** (`adapter.chunking: nlp`): the page texts are split into paragraphs and sentences with ICU4J, using the document's language, and packed into chunks of at most 250 tokens with 40 tokens of overlap (token counts from JTokkit).
@@ -251,7 +295,7 @@ The indexing result is recorded with `DocumentVectorIndexed`, and the job comple
 
 ## Failure behaviour
 
-- A failing stage never throws past its boundary. It commits a `…Failed` event, and the job ends `FAILED` with a meaningful error, including document classification and receipt extraction when the chat model cannot be reached.
+- A failing stage never throws past its boundary. It commits a `…Failed` event, and the job ends `FAILED` with a meaningful error, including document classification, receipt extraction and product normalization when the chat model cannot be reached. A failed product normalization stores neither the receipt nor any mapping.
 - A job that stops making progress, for example because its next event was dead-lettered, is re-driven by stall recovery and fails with `Ingestion stalled at stage <stage> after <n> recovery attempts` if it still makes no progress ([stalled job recovery](EVENT-DELIVERY.md#stalled-job-recovery)).
 - Redelivered events never create a second job per document, re-run a finished job or change its final status.
 
@@ -264,4 +308,5 @@ The indexing result is recorded with `DocumentVectorIndexed`, and the job comple
 - [Receipt validation](#receipt-validation) checks that the extracted figures agree with each other, not that they are right. A mistake that happens to reconcile passes: in a test, the model added a tax line that was not printed, and a receipt whose total was 0.50 above its line total became `VALID`. The model also decides which values are line items and adjustments, so a wrong split is flagged only if it breaks the arithmetic.
 - Validation cannot tell a receipt that is genuinely not itemized from one whose items were not extracted: with no line items the total is not reconciled and the receipt can be `VALID`. The receipt model has no subtotal, so subtotals are not checked. Validation runs once, at extraction. It can't be re-run yet, because there is no entry point for it, and a purchase date in a time zone ahead of the server can be reported as in the future.
 - [Receipt duplicate detection](#receipt-duplicate-detection) finds a re-photographed or re-scanned receipt only if OCR and the model extract the same merchant, date, currency and total both times; a misread value means `UNIQUE`. A `CONFIRMED` duplicate that was indexed before confirmed duplicates were kept out of indexing keeps its chunks, and there is no entry point to remove them. A duplicate status can't be changed yet, so a `CONFIRMED` receipt never becomes searchable later. Receipts are compared in the order the receipt stage stores them, so which of two duplicates is the original depends on which finishes extraction first, not on the upload order. Suspected duplicates cannot be resolved yet.
+- [Product normalization](#product-normalization-and-categorization) trusts the model: a wrong product name or category becomes a mapping and is reused for every later receipt with that printed name, in every knowledge base. Mappings can't be reviewed or edited yet; until then the only correction is SQL on `HEX_PRODUCT_MAPPINGS`, and already stored line items keep their product. Names match exactly after whitespace and case normalization, so OCR variants of one product (`TEJ 2,8%` and `TEJ 2.8%`) are separate mappings and each costs a model call. A receipt with unknown names needs one more model call. Line items stored before normalization existed have no product, and nothing normalizes them afterwards.
 - Changing the embedding model requires re-indexing, and changing its dimensions also a `vector_store` schema change ([Configuration](CONFIGURATION.md#openai-chat-and-embeddings)).

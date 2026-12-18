@@ -1,0 +1,13 @@
+<merchant>
+%s
+</merchant>
+
+<categories>
+%s
+</categories>
+
+<printed-names>
+%s
+</printed-names>
+
+%s

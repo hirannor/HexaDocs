@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- Product category reference data. The application only reads it; the set is changed here. CODE is the natural
+         key that receipt line items and product mappings refer to. OTHER must exist: it is the category of products
+         that fit no other one. -->
+    <changeSet id="013-create-product-categories" author="hirannor">
+        <createTable tableName="HEX_PRODUCT_CATEGORIES">
+
+            <column name="CODE" type="VARCHAR(32)">
+                <constraints primaryKey="true" nullable="false" primaryKeyName="PK_PRODUCT_CATEGORY"/>
+            </column>
+
+            <column name="NAME" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="FOOD"/>
+            <column name="NAME" value="Food"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="BEVERAGES"/>
+            <column name="NAME" value="Non-alcoholic beverages"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="ALCOHOL"/>
+            <column name="NAME" value="Alcoholic beverages"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="TOBACCO"/>
+            <column name="NAME" value="Tobacco products"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="HOUSEHOLD"/>
+            <column name="NAME" value="Household and cleaning supplies"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="PERSONAL_CARE"/>
+            <column name="NAME" value="Personal care and cosmetics"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="HEALTH"/>
+            <column name="NAME" value="Health and pharmacy"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="BABY"/>
+            <column name="NAME" value="Baby products"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="PET"/>
+            <column name="NAME" value="Pet supplies"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="CLOTHING"/>
+            <column name="NAME" value="Clothing and footwear"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="ELECTRONICS"/>
+            <column name="NAME" value="Electronics"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="LEISURE"/>
+            <column name="NAME" value="Leisure, books and toys"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="TRANSPORT"/>
+            <column name="NAME" value="Transport and fuel"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="SERVICES"/>
+            <column name="NAME" value="Services"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="DEPOSIT"/>
+            <column name="NAME" value="Bottle and packaging deposit"/>
+        </insert>
+        <insert tableName="HEX_PRODUCT_CATEGORIES">
+            <column name="CODE" value="OTHER"/>
+            <column name="NAME" value="Other"/>
+        </insert>
+
+        <!-- HEX_RECEIPT_LINE_ITEMS.CATEGORY_CODE (011) refers to the category set; the constraint lives here because
+             011 runs before this table exists. -->
+        <addForeignKeyConstraint baseTableName="HEX_RECEIPT_LINE_ITEMS" baseColumnNames="CATEGORY_CODE"
+                                 referencedTableName="HEX_PRODUCT_CATEGORIES" referencedColumnNames="CODE"
+                                 constraintName="FK_RECEIPT_LINE_ITEM_CATEGORY"/>
+
+    </changeSet>
+</databaseChangeLog>

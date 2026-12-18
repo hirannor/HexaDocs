@@ -15,8 +15,10 @@
                 <constraints nullable="false" unique="true"/>
             </column>
 
+            <!-- One ingestion job per document across all statuses, so a redelivered DocumentRegistered can never
+                 create a second job. -->
             <column name="DOCUMENT_ID" type="VARCHAR(64)">
-                <constraints nullable="false"/>
+                <constraints nullable="false" unique="true" uniqueConstraintName="UK_INGESTION_JOB_DOCUMENT"/>
             </column>
 
             <column name="KNOWLEDGE_BASE_ID" type="VARCHAR(64)">
@@ -42,6 +44,13 @@
                 <constraints nullable="false"/>
             </column>
 
+            <!-- Set once DocumentTextExtracted has been handled, so duplicate extraction runs and their failures are
+                 ignored instead of failing a job whose extraction already succeeded. Initialized by the domain; no
+                 database default. -->
+            <column name="TEXT_EXTRACTED" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
+
             <!-- Set once document classification has been recorded, so duplicate classification runs and their
                  failures are ignored. Initialized by the domain; no database default. -->
             <column name="DOCUMENT_CLASSIFIED" type="BOOLEAN">
@@ -54,11 +63,6 @@
                 <constraints nullable="false"/>
             </column>
         </createTable>
-
-        <createIndex tableName="HEX_INGESTION_JOBS"
-                     indexName="IDX_JOB_DOC">
-            <column name="DOCUMENT_ID"/>
-        </createIndex>
 
         <createIndex tableName="HEX_INGESTION_JOBS"
                      indexName="IDX_JOB_STATUS_UPDATED_AT">

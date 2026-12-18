@@ -58,7 +58,7 @@ Running `HexaDocsApplication` from the IDE (infrastructure in Compose, see [Deve
 
 The same setting can have different values in `application.yaml` (or code), `.env.example` and `docker-compose.yaml`. The effective value is the one from the highest source that sets it ([precedence](#how-configuration-is-resolved)).
 
-The AI and retrieval defaults are the same everywhere, so an IDE run without the `.env` values and Compose with a `.env` copied from `.env.example` start the same setup: chat, rewriter, classifier and receipt extractor on `qwen2.5:14b`, embeddings on `nomic-embed-text` (768 dimensions), hybrid retrieval on and the Liquibase contexts `vector,hybrid`. The rewriter, classifier and extractor models follow `CHAT_MODEL` unless set. `EMBEDDING_MODEL` has no shared default: each provider has its own (`nomic-embed-text` for Ollama, `text-embedding-3-small` for OpenAI), and Compose does not pin one. The differences that remain are intentional:
+The AI and retrieval defaults are the same everywhere, so an IDE run without the `.env` values and Compose with a `.env` copied from `.env.example` start the same setup: chat, rewriter, classifier, receipt extractor and product normalizer on `qwen2.5:14b`, embeddings on `nomic-embed-text` (768 dimensions), hybrid retrieval on and the Liquibase contexts `vector,hybrid`. The rewriter, classifier, extractor and normalizer models follow `CHAT_MODEL` unless set. `EMBEDDING_MODEL` has no shared default: each provider has its own (`nomic-embed-text` for Ollama, `text-embedding-3-small` for OpenAI), and Compose does not pin one. The differences that remain are intentional:
 
 | Setting | `application.yaml` / code | `.env.example` | `docker-compose.yaml` / Dockerfile | Effect |
 |---|---|---|---|---|
@@ -66,11 +66,11 @@ The AI and retrieval defaults are the same everywhere, so an IDE run without the
 | `POSTGRES_PORT` | `5342` | `5342` | Published as `${POSTGRES_PORT:-5342}:5432`; the app container gets `5432` | The same variable is the host port for the IDE run and the published port in Compose |
 | `POSTGRES_PASSWORD` | none | `hexagonal123` | `${POSTGRES_PASSWORD}` (no default) | Must be set, otherwise the data source has no password and the Postgres container does not initialize |
 | `RABBITMQ_USER` / `RABBITMQ_PASSWORD` | `guest` / `guest` | `guest` / `guest` | `${RABBITMQ_USER}` / `${RABBITMQ_PASSWORD}` (no default) for both the broker and the app | Without them in `.env`, Compose passes empty values to both containers |
-| `DOCUMENT_CLASSIFIER_MODEL`, `RECEIPT_EXTRACTOR_MODEL` | `CHAT_MODEL` | `qwen2.5:14b` (set explicitly) | `${…:-${CHAT_MODEL:-qwen2.5:14b}}` | With a copied `.env`, changing `CHAT_MODEL` alone leaves both at `qwen2.5:14b` |
+| `DOCUMENT_CLASSIFIER_MODEL`, `RECEIPT_EXTRACTOR_MODEL`, `PRODUCT_NORMALIZER_MODEL` | `CHAT_MODEL` | `qwen2.5:14b` (set explicitly) | `${…:-${CHAT_MODEL:-qwen2.5:14b}}` | With a copied `.env`, changing `CHAT_MODEL` alone leaves all three at `qwen2.5:14b` |
 
 ## AI provider profiles
 
-Answer generation, query rewriting, document classification and receipt extraction all use the chat provider (`CHAT_PROVIDER`). Embeddings use their own provider (`EMBEDDING_PROVIDER`). Both accept `ollama` or `openai`; `ollama-init` rejects any other value.
+Answer generation, query rewriting, document classification, receipt extraction and product normalization all use the chat provider (`CHAT_PROVIDER`). Embeddings use their own provider (`EMBEDDING_PROVIDER`). Both accept `ollama` or `openai`; `ollama-init` rejects any other value.
 
 | Provider | Answer generation | Query rewriting | Document classification | Receipt extraction | Embeddings |
 |---|---|---|---|---|---|
@@ -106,7 +106,7 @@ EMBEDDING_DOCUMENT_PREFIX="search_document: "
 EMBEDDING_QUERY_PREFIX="search_query: "
 ```
 
-Indexing stays local, and existing vectors stay valid as long as the embedding model and prefixes are unchanged. Set `DOCUMENT_CLASSIFIER_MODEL` and `RECEIPT_EXTRACTOR_MODEL` too when `.env` names them, otherwise they keep their Ollama model name.
+Indexing stays local, and existing vectors stay valid as long as the embedding model and prefixes are unchanged. Set `DOCUMENT_CLASSIFIER_MODEL`, `RECEIPT_EXTRACTOR_MODEL` and `PRODUCT_NORMALIZER_MODEL` too when `.env` names them, otherwise they keep their Ollama model name.
 
 ### OpenAI chat and embeddings
 
@@ -124,7 +124,7 @@ EMBEDDING_QUERY_PREFIX=""
 
 OpenAI requires internet access, an [API key](https://platform.openai.com/api-keys), and API billing or credits, which are separate from ChatGPT subscriptions.
 
-> **Privacy:** cloud chat requests may include retrieved document excerpts, extracted document and receipt text, questions and conversation history. Cloud embedding requests transmit document chunks and search queries. Use Ollama for both providers when AI processing must remain local.
+> **Privacy:** cloud chat requests may include retrieved document excerpts, extracted document and receipt text, printed product names with the merchant, questions and conversation history. Cloud embedding requests transmit document chunks and search queries. Use Ollama for both providers when AI processing must remain local.
 
 ## Startup checks
 
@@ -201,8 +201,8 @@ Behaviour and limitations: [Event Delivery](EVENT-DELIVERY.md#stalled-job-recove
 
 | Variable | Default | Source | Description |
 |---|---|---|---|
-| `CHAT_PROVIDER` | `ollama` | yaml | Chat provider for answers, query rewriting, document classification and receipt extraction: `ollama` or `openai` |
-| `CHAT_MODEL` | `qwen2.5:14b` | yaml | Answer generation model, and the default of the classifier and extractor models |
+| `CHAT_PROVIDER` | `ollama` | yaml | Chat provider for answers, query rewriting, document classification, receipt extraction and product normalization: `ollama` or `openai` |
+| `CHAT_MODEL` | `qwen2.5:14b` | yaml | Answer generation model, and the default of the classifier, extractor and normalizer models |
 | `CHAT_TEMPERATURE` | `0.0` | yaml | Sampling temperature of answer generation |
 | `CHAT_MAX_TOKENS` | `1024` | yaml | Output token limit of answer generation |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | yaml | Ollama API URL |
@@ -266,6 +266,16 @@ Behaviour: [Ingestion](INGESTION.md#receipt-extraction).
 | `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` | `8000` | yaml | Longest receipt text sent to the model; longer receipts fail instead of being cut |
 | `RECEIPT_INDEXING_ENABLED` | `true` | yaml | Also index receipts for chat. When `false`, a receipt's job completes once its structured data is stored |
 | `RECEIPT_VALIDATION_ROUNDING_TOLERANCE` | `0.01` | yaml | Largest absolute difference, in units of the receipt's currency, that still counts as rounding when [receipt validation](INGESTION.md#receipt-validation) reconciles line totals, adjustments, taxes and the total. The same number applies to every currency, whatever its decimal places, and the comparison is inclusive. Not negative: a negative value fails the startup |
+
+### Product normalization
+
+Behaviour: [Ingestion](INGESTION.md#product-normalization-and-categorization).
+
+| Variable | Default | Source | Description |
+|---|---|---|---|
+| `PRODUCT_NORMALIZER_MODEL` | `CHAT_MODEL` | yaml | Chat model that normalizes and categorizes printed product names without a stored mapping. Compose pulls it through Ollama when it differs from the other chat models |
+| `PRODUCT_NORMALIZER_TEMPERATURE` | `0.0` | yaml | Sampling temperature (not negative) |
+| `PRODUCT_NORMALIZER_MAX_TOKENS` | `4096` | yaml | Output token limit for the JSON answer covering all unknown names of one receipt (positive) |
 
 ### Upload and storage
 
@@ -333,7 +343,7 @@ Every adapter is activated by a selector under `adapter:` in `application.yaml` 
 | `adapter.persistence` | `spring-data-jpa` | JPA persistence, Liquibase, transactional outbox storage | Provides the `OutboxRepository` the messaging adapter needs |
 | `adapter.messaging` | `rabbitmq` | RabbitMQ publisher, listener, outbox relay and cleanup | Needs `adapter.persistence` |
 | `adapter.detection` | `tika` | Content-based media type detection | |
-| `adapter.ai.provider` | `spring-ai` | Chat, embeddings, vector and BM25 search, conversation memory, query rewriter, document classifier, receipt extractor | Providers are chosen with `CHAT_PROVIDER` and `EMBEDDING_PROVIDER` |
+| `adapter.ai.provider` | `spring-ai` | Chat, embeddings, vector and BM25 search, conversation memory, query rewriter, document classifier, receipt extractor, product normalizer | Providers are chosen with `CHAT_PROVIDER` and `EMBEDDING_PROVIDER` |
 | `adapter.classification.query-classifier` | `rule-based` | Query classification (specific vs. document-wide) | |
 | `adapter.extraction` | `hybrid-pdf-text-extractor` | PDF text layer with per-page OCR fallback | Needs `adapter.ocr` |
 | `adapter.image-extraction` | `ocr-image-text-extractor` | JPEG and PNG preprocessing and OCR | Needs `adapter.ocr` |

@@ -54,6 +54,13 @@ public class ReceiptLineItemEntity {
     @Column(name = "LINE_TOTAL", precision = 19, scale = 4)
     private BigDecimal lineTotal;
 
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "PRODUCT_NAME", columnDefinition = "TEXT")
+    private String productName;
+
+    @Column(name = "CATEGORY_CODE", length = 32)
+    private String categoryCode;
+
     public ReceiptLineItemEntity() {
     }
 
@@ -119,5 +126,21 @@ public class ReceiptLineItemEntity {
 
     public void setLineTotal(final BigDecimal lineTotal) {
         this.lineTotal = lineTotal;
+    }
+
+    public String getProductName() {
+        return productName;
+    }
+
+    public void setProductName(final String productName) {
+        this.productName = productName;
+    }
+
+    public String getCategoryCode() {
+        return categoryCode;
+    }
+
+    public void setCategoryCode(final String categoryCode) {
+        this.categoryCode = categoryCode;
     }
 }

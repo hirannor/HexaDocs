@@ -11,10 +11,10 @@
     <include file="/adapter/persistence/ddl/1.0.0/005-create-conversation-history.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/006-create-vector-store.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/007-enable-bm25-search.xml"/>
-    <include file="/adapter/persistence/ddl/1.0.0/008-add-ingestion-job-document-unique.xml"/>
-    <include file="/adapter/persistence/ddl/1.0.0/009-add-ingestion-job-text-extracted.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/010-create-outbox-messages.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/011-create-receipts.xml"/>
     <include file="/adapter/persistence/ddl/1.0.0/012-create-receipt-validation-findings.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/013-create-product-categories.xml"/>
+    <include file="/adapter/persistence/ddl/1.0.0/014-create-product-mappings.xml"/>
 
 </databaseChangeLog>

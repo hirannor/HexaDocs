@@ -159,6 +159,13 @@ adapter:
       # A longer receipt text fails the extraction instead of being cut.
       max-input-characters: ${RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS:8000}
 
+    # Normalizes and categorizes the printed product names of a receipt that have no stored mapping yet, in one call
+    # per receipt (JSON via Spring AI structured output).
+    product-normalizer:
+      model: ${PRODUCT_NORMALIZER_MODEL:${CHAT_MODEL:qwen2.5:14b}}
+      temperature: ${PRODUCT_NORMALIZER_TEMPERATURE:0.0}
+      max-tokens: ${PRODUCT_NORMALIZER_MAX_TOKENS:4096}
+
   file: local-file-system-storage
   chunking: nlp
   extraction: hybrid-pdf-text-extractor

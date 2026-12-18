@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <!-- Reusable product classifications, global across knowledge bases: a printed product name, at one merchant or
+         at any merchant, stands for a normalized product in a category. -->
+    <changeSet id="014-create-product-mappings" author="hirannor">
+        <createTable tableName="HEX_PRODUCT_MAPPINGS">
+
+            <column name="ID" type="BIGINT">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+
+            <column name="MAPPING_ID" type="VARCHAR(64)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="UK_PRODUCT_MAPPING_MAPPING_ID"/>
+            </column>
+
+            <!-- The printed name in its normalized form: trimmed, whitespace runs as one space, lower case -->
+            <column name="PRINTED_NAME_KEY" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- The merchant name, normalized the same way; NULL for a mapping that applies at any merchant -->
+            <column name="MERCHANT_KEY" type="TEXT"/>
+
+            <column name="PRODUCT_NAME" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="CATEGORY_CODE" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="CREATED_AT" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <!-- At most one mapping per printed name and merchant, and at most one per printed name for any merchant:
+             NULLS NOT DISTINCT (PostgreSQL 15+) makes two NULL merchants conflict. Mappings are inserted with
+             ON CONFLICT on these columns. -->
+        <sql>
+            ALTER TABLE HEX_PRODUCT_MAPPINGS
+                ADD CONSTRAINT UK_PRODUCT_MAPPING_KEY UNIQUE NULLS NOT DISTINCT (PRINTED_NAME_KEY, MERCHANT_KEY)
+        </sql>
+
+        <addForeignKeyConstraint baseTableName="HEX_PRODUCT_MAPPINGS" baseColumnNames="CATEGORY_CODE"
+                                 referencedTableName="HEX_PRODUCT_CATEGORIES" referencedColumnNames="CODE"
+                                 constraintName="FK_PRODUCT_MAPPING_CATEGORY"/>
+
+        <createSequence sequenceName="product_mapping_seq" startValue="1" incrementBy="5"/>
+
+    </changeSet>
+</databaseChangeLog>

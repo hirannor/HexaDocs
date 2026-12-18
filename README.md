@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Commons Clause](https://img.shields.io/badge/Commons-Clause-red.svg)](https://commonsclause.com/)
 
-HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs, scans or photos of receipts. HexaDocs extracts their text (with OCR where needed), classifies them, stores the printed values of receipts in relational tables, and indexes everything for semantic and hybrid search. You then ask questions in natural language and get answers grounded in your documents, with source references. It runs fully locally with Ollama, or with OpenAI. Under the hood it is an event-driven document intelligence service built with Hexagonal Architecture and Domain-Driven Design.
+HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs, scans or photos of receipts. HexaDocs extracts their text (with OCR where needed), classifies them, stores the printed values of receipts in relational tables with every item normalized and categorized, and indexes everything for semantic and hybrid search. You then ask questions in natural language and get answers grounded in your documents, with source references. It runs fully locally with Ollama, or with OpenAI. Under the hood it is an event-driven document intelligence service built with Hexagonal Architecture and Domain-Driven Design.
 
 ![HexaDocs application](images/app.png)
 
@@ -29,6 +29,7 @@ HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs,
 - Structured receipt extraction: merchant, date, line items, discounts, taxes and total copied into relational tables, never calculated by the model
 - Deterministic receipt validation: required fields, plausible date and reconciliation of line totals, adjustments, taxes and total, stored as `VALID` or `NEEDS_REVIEW` with findings
 - Deterministic duplicate receipt detection within a knowledge base: an identical file is a `CONFIRMED` duplicate, a different file with matching receipt data a `SUSPECTED` one; both keep their document and refer to the original, and a `CONFIRMED` duplicate is not indexed again for chat
+- Product normalization and categorization of receipt items: a generic product name and a category from a fixed reference set, resolved from reusable mappings first and by the chat model only for unknown printed names, whose results become new mappings
 - NLP sentence chunking, embeddings with Ollama or OpenAI, pgvector and optional BM25 indexing
 - Live upload progress per document
 
@@ -89,7 +90,7 @@ flowchart LR
     end
 
     subgraph Outbound["Outbound Adapters"]
-        AI[Spring AI: chat, embeddings, classifier, receipt extractor]
+        AI[Spring AI: chat, embeddings, classifier, receipt extractor, product normalizer]
         EXTRACT[Extraction and OCR]
         DB[JPA Persistence and Outbox]
         MSG[RabbitMQ Publisher and Outbox Relay]
@@ -156,12 +157,12 @@ The first start builds the application image and downloads the configured Ollama
 | Document | Contents |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Hexagonal architecture, packages, component diagram, adapter selection, event-driven design |
-| [Ingestion](docs/INGESTION.md) | Upload, media types, progress states, text extraction and OCR, image preprocessing, document classification, receipt extraction, validation and duplicate detection, chunking and indexing |
+| [Ingestion](docs/INGESTION.md) | Upload, media types, progress states, text extraction and OCR, image preprocessing, document classification, receipt extraction, validation, duplicate detection and product normalization, chunking and indexing |
 | [Retrieval and Chat](docs/RETRIEVAL-AND-CHAT.md) | Query classification and rewriting, vector and hybrid retrieval, document-wide analysis, conversation memory |
 | [Event Delivery](docs/EVENT-DELIVERY.md) | Transactional outbox, routing, delivery guarantees, dead-lettering, [queue migration](docs/EVENT-DELIVERY.md#queue-migration-for-existing-rabbitmq-data), [DLQ replay](docs/EVENT-DELIVERY.md#replaying-dead-lettered-messages-manual), stalled job recovery |
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default, precedence, local vs. Docker Compose, AI provider profiles |
 | [Deployment](docs/DEPLOYMENT.md) | Docker Compose on CPU, NVIDIA and AMD, GPU verification, volumes, lifecycle commands |
-| [Development](docs/DEVELOPMENT.md) | Build and tests, CI, running from the IDE, Tesseract setup, schema reconciliation, where to document what |
+| [Development](docs/DEVELOPMENT.md) | Build and tests, CI, running from the IDE, Tesseract setup, pre-release schema policy, where to document what |
 | [RAG Evaluation](docs/RAG-EVALUATION.md) | Regression suites with the [sample manual](samples/hexadocs_rag_test.pdf) |
 | [OCR Preprocessing](docs/OCR-PREPROCESSING.md) | How the image preprocessing steps were measured and chosen |
 | [Roadmap](docs/ROADMAP.md) | Planned development phases |
@@ -174,14 +175,14 @@ HexaDocs is under active development and not released yet. Only implemented capa
 |---|---|
 | 1 – Multi-format document ingestion | Done |
 | 2 – Intelligent document classification | Done (support for further document types planned) |
-| 3 – Structured document intelligence | Partly done: receipt extraction, storage, validation and duplicate detection are implemented; normalization, categorization and manual review are planned |
+| 3 – Structured document intelligence | Partly done: receipt extraction, storage, validation, duplicate detection, product normalization, categorization and reusable mappings are implemented; manual review is planned |
 | 4 – Structured analytics | Planned |
 | 5 – AI tool calling and MCP integration | Planned |
 | 6 – Automated reporting and workflows | Planned |
 
 ## Limitations
 
-- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, and a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted ([details](docs/INGESTION.md#limitations)).
+- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted, and a wrong AI product mapping is reused until it is corrected in SQL ([details](docs/INGESTION.md#limitations)).
 - **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
 - **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).

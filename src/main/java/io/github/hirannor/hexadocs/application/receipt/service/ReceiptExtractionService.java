@@ -5,6 +5,7 @@ import io.github.hirannor.hexadocs.application.document.port.storage.document.Do
 import io.github.hirannor.hexadocs.application.document.port.storage.documenttext.DocumentTextStorage;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ExtractedReceipt;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ReceiptExtractor;
+import io.github.hirannor.hexadocs.application.receipt.service.ReceiptProductResolver.ProductResolution;
 import io.github.hirannor.hexadocs.application.receipt.usecase.ExtractReceipt;
 import io.github.hirannor.hexadocs.application.receipt.usecase.ReceiptExtracting;
 import io.github.hirannor.hexadocs.domain.document.Document;
@@ -65,6 +66,12 @@ import java.util.stream.Collectors;
  * The lock order is always job, then knowledge base. The status is stored with the receipt and carried by
  * {@link ReceiptExtracted}. A duplicate is kept and never fails the stage; the next stage keeps a confirmed duplicate
  * out of chat retrieval.
+ * <p>
+ * Products: after validation and outside any transaction, {@link ReceiptProductResolver} looks up the stored product
+ * mappings of the printed item names and calls the product normalizer for the unknown ones only. In the result
+ * transaction, after the duplicate check, the new mappings are stored and every line item gets its normalized product
+ * and category, so the mappings and the receipt commit or roll back together. A normalizer failure fails the stage
+ * like any other.
  */
 @Service
 class ReceiptExtractionService implements ReceiptExtracting {
@@ -83,13 +90,15 @@ class ReceiptExtractionService implements ReceiptExtracting {
     private final MessagePublisher messages;
     private final ReceiptValidator validator;
     private final ReceiptDuplicateDetector duplicateDetector;
+    private final ReceiptProductResolver productResolver;
     private final TransactionOperations transactions;
 
     ReceiptExtractionService(final DocumentMetadataRepository documents, final DocumentStorage documentStorage,
                              final DocumentTextStorage documentTexts, final ReceiptExtractor extractor,
                              final ReceiptRepository receipts, final IngestionJobRepository ingestionJobs,
                              final KnowledgeBaseRepository knowledgeBases, final MessagePublisher messages,
-                             final ReceiptValidator validator, final PlatformTransactionManager transactionManager) {
+                             final ReceiptValidator validator, final ReceiptProductResolver productResolver,
+                             final PlatformTransactionManager transactionManager) {
         this.documents = documents;
         this.documentStorage = documentStorage;
         this.documentTexts = documentTexts;
@@ -100,6 +109,7 @@ class ReceiptExtractionService implements ReceiptExtracting {
         this.messages = messages;
         this.validator = validator;
         this.duplicateDetector = new ReceiptDuplicateDetector();
+        this.productResolver = productResolver;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -161,6 +171,8 @@ class ReceiptExtractionService implements ReceiptExtracting {
                     command.documentId().asText(), receipt.validationStatus(),
                     receipt.validationFindings().stream().map(finding -> finding.code().name()).toList());
 
+            final ProductResolution products = productResolver.resolve(receipt.merchantName(), receipt.lineItems());
+
             final boolean applied = Boolean.TRUE.equals(transactions.execute(status -> {
                 final IngestionJob job = ingestionJobs.findByIdForUpdate(command.ingestionJobId())
                         .orElseThrow(() -> new IllegalStateException("Job not found: " + command.ingestionJobId()));
@@ -175,6 +187,8 @@ class ReceiptExtractionService implements ReceiptExtracting {
 
                 receipt.checkDuplicates(duplicateDetector, receipts.findDuplicateCandidates(
                         receipt.knowledgeBaseId(), receipt.contentFingerprint(), receipt.purchaseDate()));
+
+                receipt.normalizeProducts(productResolver.store(products));
 
                 ingestionJobs.save(job);
                 receipts.save(receipt);

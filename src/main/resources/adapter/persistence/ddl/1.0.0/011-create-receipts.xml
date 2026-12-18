@@ -108,6 +108,13 @@
             <column name="DISCOUNT_AMOUNT" type="NUMERIC(19,4)"/>
 
             <column name="LINE_TOTAL" type="NUMERIC(19,4)"/>
+
+            <!-- The normalized product and its category (HEX_PRODUCT_CATEGORIES, foreign key in 013). Either both are
+                 set on every line item of a receipt or on none, as for receipts stored before product normalization
+                 existed. DESCRIPTION keeps the printed name. -->
+            <column name="PRODUCT_NAME" type="TEXT"/>
+
+            <column name="CATEGORY_CODE" type="VARCHAR(32)"/>
         </createTable>
 
         <addUniqueConstraint tableName="HEX_RECEIPT_LINE_ITEMS" columnNames="RECEIPT_ID, LINE_NUMBER"

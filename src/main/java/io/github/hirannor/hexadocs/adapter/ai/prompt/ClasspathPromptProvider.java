@@ -11,7 +11,8 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Loads chat, document classification and receipt extraction prompts from the application classpath.
+ * Loads chat, document classification, receipt extraction and product normalization prompts from the application
+ * classpath.
  * <p>
  * Public so that the tests of the document and receipt adapters can assert against the real prompts.
  */
@@ -71,6 +72,9 @@ public class ClasspathPromptProvider implements PromptProvider {
 
         paths.put(PromptType.RECEIPT_EXTRACTOR_SYSTEM, "prompts/receipt-extractor/system.txt");
         paths.put(PromptType.RECEIPT_EXTRACTOR_USER, "prompts/receipt-extractor/user.txt");
+
+        paths.put(PromptType.PRODUCT_NORMALIZER_SYSTEM, "prompts/product-normalizer/system.txt");
+        paths.put(PromptType.PRODUCT_NORMALIZER_USER, "prompts/product-normalizer/user.txt");
 
         return Map.copyOf(paths);
     }

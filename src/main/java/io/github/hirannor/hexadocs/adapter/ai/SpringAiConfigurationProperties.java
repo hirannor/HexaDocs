@@ -9,7 +9,8 @@ public record SpringAiConfigurationProperties(
         EmbeddingProperties embedding,
         QueryRewriterProperties queryRewriter,
         DocumentClassifierProperties documentClassifier,
-        ReceiptExtractorProperties receiptExtractor
+        ReceiptExtractorProperties receiptExtractor,
+        ProductNormalizerProperties productNormalizer
 ) {
 
     public record ChatProperties(
@@ -124,6 +125,33 @@ public record SpringAiConfigurationProperties(
 
             if (maxInputCharacters <= 0) {
                 throw new IllegalArgumentException("Receipt extractor max input characters must be positive");
+            }
+        }
+    }
+
+    /**
+     * Settings of the LLM product normalizer, which normalizes and categorizes the printed product names of a receipt
+     * that have no stored mapping yet.
+     *
+     * @param maxTokens the output token limit of the JSON answer for all unknown names of one receipt
+     */
+    public record ProductNormalizerProperties(
+            String model,
+            double temperature,
+            int maxTokens
+    ) {
+
+        public ProductNormalizerProperties {
+            if (model == null || model.isBlank()) {
+                throw new IllegalArgumentException("Product normalizer model must not be blank");
+            }
+
+            if (!Double.isFinite(temperature) || temperature < 0.0) {
+                throw new IllegalArgumentException("Product normalizer temperature must not be negative");
+            }
+
+            if (maxTokens <= 0) {
+                throw new IllegalArgumentException("Product normalizer max tokens must be positive");
             }
         }
     }

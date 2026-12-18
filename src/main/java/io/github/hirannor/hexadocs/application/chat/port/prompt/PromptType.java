@@ -53,5 +53,16 @@ public enum PromptType {
     /**
      * Presents a receipt's extracted text and the required output format for receipt extraction.
      */
-    RECEIPT_EXTRACTOR_USER
+    RECEIPT_EXTRACTOR_USER,
+
+    /**
+     * Instructs the language model to normalize printed receipt product names and assign each one a category.
+     */
+    PRODUCT_NORMALIZER_SYSTEM,
+
+    /**
+     * Presents the merchant, the category set, the numbered printed product names and the required output format for
+     * product normalization.
+     */
+    PRODUCT_NORMALIZER_USER
 }

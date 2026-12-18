@@ -2,6 +2,7 @@ package io.github.hirannor.hexadocs.domain.receipt;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.product.NormalizedProduct;
 import io.github.hirannor.hexadocs.infrastructure.aggregate.AggregateRoot;
 
 import java.math.BigDecimal;
@@ -11,6 +12,7 @@ import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * The structured data of a receipt, extracted from one uploaded {@code Document}. Every value is copied from the
@@ -26,6 +28,10 @@ import java.util.Objects;
  * A new receipt's duplicate status is {@link ReceiptDuplicateStatus#PENDING} until
  * {@link #checkDuplicates(ReceiptDuplicateDetector, Collection)} compares it with the earlier receipts of its
  * knowledge base. A duplicate keeps its data and refers to the receipt it repeats.
+ * <p>
+ * Line items are normalized all at once: either every line item has a normalized product and category
+ * ({@link #normalizeProducts(Function)}) or none has, as for a new receipt or one stored before product
+ * normalization existed.
  */
 public class Receipt extends AggregateRoot {
 
@@ -37,7 +43,7 @@ public class Receipt extends AggregateRoot {
     private final LocalDate purchaseDate;
     private final LocalTime purchaseTime;
     private final Currency currency;
-    private final List<ReceiptLineItem> lineItems;
+    private List<ReceiptLineItem> lineItems;
     private final List<ReceiptAdjustment> adjustments;
     private final List<ReceiptTax> taxes;
     private final BigDecimal total;
@@ -72,6 +78,11 @@ public class Receipt extends AggregateRoot {
 
         if (this.lineItems.isEmpty() && total == null) {
             throw new IllegalArgumentException("Receipt has neither line items nor a total");
+        }
+
+        if (this.lineItems.stream().anyMatch(ReceiptLineItem::normalized)
+                && !this.lineItems.stream().allMatch(ReceiptLineItem::normalized)) {
+            throw new IllegalArgumentException("Either every line item of a receipt is normalized or none is");
         }
 
         if ((validationStatus == ReceiptValidationStatus.NEEDS_REVIEW) == this.validationFindings.isEmpty()) {
@@ -129,6 +140,28 @@ public class Receipt extends AggregateRoot {
 
         this.duplicateStatus = outcome.status();
         this.duplicateOf = outcome.original();
+    }
+
+    /**
+     * Records the normalized product and category of every line item, replacing any earlier ones. The printed values
+     * of the items, the validation outcome and the duplicate status stay as they are.
+     *
+     * @param productOf gives the normalized product of a line item; it must give one for every item
+     * @throws IllegalArgumentException if it gives no product for a line item, in which case nothing is changed
+     */
+    public void normalizeProducts(final Function<ReceiptLineItem, NormalizedProduct> productOf) {
+        Objects.requireNonNull(productOf);
+
+        this.lineItems = lineItems.stream().map(item -> {
+            final NormalizedProduct product = productOf.apply(item);
+
+            if (product == null) {
+                throw new IllegalArgumentException("No normalized product for receipt line item: "
+                        + item.description());
+            }
+
+            return item.normalizedTo(product);
+        }).toList();
     }
 
     private void requireConsistentDuplication(final ReceiptDuplicateStatus status, final ReceiptId original) {
