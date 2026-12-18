@@ -2,9 +2,12 @@ package io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateDetector;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptTax;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationStatus;
@@ -28,10 +31,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JpaReceiptRepositoryTest {
+
+    private static final ContentFingerprint FINGERPRINT = ContentFingerprint.of(new byte[]{1, 2, 3});
 
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
@@ -118,7 +124,8 @@ class JpaReceiptRepositoryTest {
     }
 
     private Receipt validReceipt() {
-        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP LTD",
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT,
+                "SHOP LTD",
                 LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
                 List.of(ReceiptLineItem.of("MILK", null, null, null, new BigDecimal("2.50"))), List.of(), List.of(),
                 new BigDecimal("2.50")));
@@ -131,7 +138,8 @@ class JpaReceiptRepositoryTest {
      * No merchant, and a line total (2 x 1.00 = 2.00) that disagrees with the printed 2.50.
      */
     private Receipt needsReviewReceipt() {
-        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, null,
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT,
+                null,
                 LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"),
                 List.of(ReceiptLineItem.of("MILK", new BigDecimal("2"), new BigDecimal("1.00"), null,
                         new BigDecimal("2.50"))), List.of(), List.of(), new BigDecimal("2.50")));
@@ -229,7 +237,8 @@ class JpaReceiptRepositoryTest {
 
     @Test
     void missingCurrencyIsStoredAsNull() {
-        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, null, null, null,
+        final Receipt receipt = Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, FINGERPRINT,
+                null, null, null,
                 null, List.of(), List.of(), List.of(), new BigDecimal("100.00")));
 
         repository.save(receipt);
@@ -239,8 +248,69 @@ class JpaReceiptRepositoryTest {
         assertThat(header.getValue().getCurrencyCode()).isNull();
     }
 
+    @Test
+    void saveWritesTheFingerprintAndTheDuplicateStatusWithItsOriginal() {
+        final Receipt original = receiptOf(DocumentId.generate());
+        final Receipt copy = receipt();
+        copy.checkDuplicates(new ReceiptDuplicateDetector(), List.of(original));
+
+        repository.save(copy);
+
+        final ArgumentCaptor<ReceiptEntity> header = ArgumentCaptor.forClass(ReceiptEntity.class);
+        verify(receipts).saveAndFlush(header.capture());
+        assertThat(header.getValue().getContentFingerprint()).isEqualTo(FINGERPRINT.value());
+        assertThat(header.getValue().getDuplicateStatus()).isEqualTo(ReceiptDuplicateStatusEntity.CONFIRMED);
+        assertThat(header.getValue().getDuplicateOfReceiptId()).isEqualTo(original.id().asText());
+    }
+
+    @Test
+    void saveOfAPendingReceiptWritesNoOriginal() {
+        repository.save(receipt());
+
+        final ArgumentCaptor<ReceiptEntity> header = ArgumentCaptor.forClass(ReceiptEntity.class);
+        verify(receipts).saveAndFlush(header.capture());
+        assertThat(header.getValue().getDuplicateStatus()).isEqualTo(ReceiptDuplicateStatusEntity.PENDING);
+        assertThat(header.getValue().getDuplicateOfReceiptId()).isNull();
+    }
+
+    @Test
+    void findDuplicateCandidatesSearchesByFingerprintOrPurchaseDateAndKeepsTheStoredOrder() {
+        final Receipt first = receiptOf(DocumentId.generate());
+        final Receipt second = receipt();
+        second.checkDuplicates(new ReceiptDuplicateDetector(), List.of(first));
+        final LocalDate day = LocalDate.of(2026, 12, 17);
+        when(receipts.findAllByKnowledgeBaseIdAndContentFingerprintOrPurchaseDate(knowledgeBaseId.asText(),
+                FINGERPRINT.value(), day)).thenReturn(List.of(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(first),
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(second)));
+
+        final List<Receipt> candidates = repository.findDuplicateCandidates(knowledgeBaseId, FINGERPRINT, day);
+
+        assertThat(candidates).extracting(Receipt::id).containsExactly(first.id(), second.id());
+        assertThat(candidates.get(0).contentFingerprint()).isEqualTo(FINGERPRINT);
+        assertThat(candidates.get(1).duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
+        assertThat(candidates.get(1).duplicateOf()).isEqualTo(first.id());
+    }
+
+    @Test
+    void findDuplicateCandidatesWithoutAPurchaseDateSearchesByFingerprintOnly() {
+        when(receipts.findAllByKnowledgeBaseIdAndContentFingerprintOrderByCreatedAtAscIdAsc(knowledgeBaseId.asText(),
+                FINGERPRINT.value())).thenReturn(List.of(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(receipt())));
+
+        assertThat(repository.findDuplicateCandidates(knowledgeBaseId, FINGERPRINT, null)).hasSize(1);
+        verify(receipts, never()).findAllByKnowledgeBaseIdAndContentFingerprintOrPurchaseDate(any(), any(), any());
+    }
+
     private Receipt receipt() {
-        return Receipt.create(CreateReceipt.issue(documentId, knowledgeBaseId, "SHOP LTD",
+        return receiptOf(documentId);
+    }
+
+    private Receipt receiptOf(final DocumentId document) {
+        return Receipt.create(CreateReceipt.issue(document, knowledgeBaseId, FINGERPRINT, "SHOP LTD",
                 LocalDate.of(2026, 12, 17), LocalTime.of(10, 52, 41), Currency.getInstance("HUF"),
                 List.of(ReceiptLineItem.of("MILK", new BigDecimal("2"), new BigDecimal("350"), null,
                                 new BigDecimal("700")),

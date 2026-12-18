@@ -45,6 +45,11 @@ public class ReceiptEntity {
             nullable = false)
     private String knowledgeBaseId;
 
+    @Column(name = "CONTENT_FINGERPRINT",
+            nullable = false,
+            length = 64)
+    private String contentFingerprint;
+
     @JdbcTypeCode(SqlTypes.LONGVARCHAR)
     @Column(name = "MERCHANT_NAME", columnDefinition = "TEXT")
     private String merchantName;
@@ -66,6 +71,15 @@ public class ReceiptEntity {
             nullable = false,
             length = 16)
     private ReceiptValidationStatusEntity validationStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "DUPLICATE_STATUS",
+            nullable = false,
+            length = 16)
+    private ReceiptDuplicateStatusEntity duplicateStatus;
+
+    @Column(name = "DUPLICATE_OF_RECEIPT_ID", length = 64)
+    private String duplicateOfReceiptId;
 
     @Column(name = "CREATED_AT",
             nullable = false)
@@ -104,6 +118,14 @@ public class ReceiptEntity {
 
     public void setKnowledgeBaseId(final String knowledgeBaseId) {
         this.knowledgeBaseId = knowledgeBaseId;
+    }
+
+    public String getContentFingerprint() {
+        return contentFingerprint;
+    }
+
+    public void setContentFingerprint(final String contentFingerprint) {
+        this.contentFingerprint = contentFingerprint;
     }
 
     public String getMerchantName() {
@@ -152,6 +174,22 @@ public class ReceiptEntity {
 
     public void setValidationStatus(final ReceiptValidationStatusEntity validationStatus) {
         this.validationStatus = validationStatus;
+    }
+
+    public ReceiptDuplicateStatusEntity getDuplicateStatus() {
+        return duplicateStatus;
+    }
+
+    public void setDuplicateStatus(final ReceiptDuplicateStatusEntity duplicateStatus) {
+        this.duplicateStatus = duplicateStatus;
+    }
+
+    public String getDuplicateOfReceiptId() {
+        return duplicateOfReceiptId;
+    }
+
+    public void setDuplicateOfReceiptId(final String duplicateOfReceiptId) {
+        this.duplicateOfReceiptId = duplicateOfReceiptId;
     }
 
     public Instant getCreatedAt() {

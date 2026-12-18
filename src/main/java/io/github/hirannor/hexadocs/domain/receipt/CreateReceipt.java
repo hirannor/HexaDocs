@@ -12,17 +12,18 @@ import java.util.Currency;
 import java.util.List;
 
 public record CreateReceipt(CommandId id, DocumentId documentId, KnowledgeBaseId knowledgeBaseId,
-                            String merchantName, LocalDate purchaseDate, LocalTime purchaseTime, Currency currency,
-                            List<ReceiptLineItem> lineItems, List<ReceiptAdjustment> adjustments,
-                            List<ReceiptTax> taxes, BigDecimal total) implements Command {
+                            ContentFingerprint contentFingerprint, String merchantName, LocalDate purchaseDate,
+                            LocalTime purchaseTime, Currency currency, List<ReceiptLineItem> lineItems,
+                            List<ReceiptAdjustment> adjustments, List<ReceiptTax> taxes,
+                            BigDecimal total) implements Command {
 
     public static CreateReceipt issue(final DocumentId documentId, final KnowledgeBaseId knowledgeBaseId,
-                                      final String merchantName, final LocalDate purchaseDate,
-                                      final LocalTime purchaseTime, final Currency currency,
-                                      final List<ReceiptLineItem> lineItems,
+                                      final ContentFingerprint contentFingerprint, final String merchantName,
+                                      final LocalDate purchaseDate, final LocalTime purchaseTime,
+                                      final Currency currency, final List<ReceiptLineItem> lineItems,
                                       final List<ReceiptAdjustment> adjustments, final List<ReceiptTax> taxes,
                                       final BigDecimal total) {
-        return new CreateReceipt(CommandId.generate(), documentId, knowledgeBaseId, merchantName, purchaseDate,
-                purchaseTime, currency, lineItems, adjustments, taxes, total);
+        return new CreateReceipt(CommandId.generate(), documentId, knowledgeBaseId, contentFingerprint,
+                merchantName, purchaseDate, purchaseTime, currency, lineItems, adjustments, taxes, total);
     }
 }

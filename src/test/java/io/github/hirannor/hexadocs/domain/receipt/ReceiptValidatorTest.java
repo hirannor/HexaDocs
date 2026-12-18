@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class ReceiptValidatorTest {
 
+    private static final ContentFingerprint FINGERPRINT = ContentFingerprint.of(new byte[]{1, 2, 3});
+
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 17);
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
 
@@ -41,6 +43,7 @@ class ReceiptValidatorTest {
     @Test
     void missingRequiredFieldsAreReportedOnePerField() {
         final Receipt receipt = Receipt.create(CreateReceipt.issue(DocumentId.generate(), KnowledgeBaseId.generate(),
+                FINGERPRINT,
                 null, null, null, null, List.of(line("BREAD", null, null, null, "1.99")), List.of(), List.of(),
                 null));
 
@@ -352,7 +355,8 @@ class ReceiptValidatorTest {
     private static Receipt receiptOf(final String merchant, final LocalDate date, final List<ReceiptLineItem> lines,
                                      final List<ReceiptAdjustment> adjustments, final List<ReceiptTax> taxes,
                                      final String total, final String currency) {
-        return Receipt.create(CreateReceipt.issue(DocumentId.generate(), KnowledgeBaseId.generate(), merchant, date,
+        return Receipt.create(CreateReceipt.issue(DocumentId.generate(), KnowledgeBaseId.generate(), FINGERPRINT,
+                merchant, date,
                 null, Currency.getInstance(currency), lines, adjustments, taxes,
                 total == null ? null : new BigDecimal(total)));
     }

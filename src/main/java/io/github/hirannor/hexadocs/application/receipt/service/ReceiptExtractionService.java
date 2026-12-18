@@ -1,15 +1,21 @@
 package io.github.hirannor.hexadocs.application.receipt.service;
 
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractedPage;
+import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
 import io.github.hirannor.hexadocs.application.document.port.storage.documenttext.DocumentTextStorage;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ExtractedReceipt;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ReceiptExtractor;
 import io.github.hirannor.hexadocs.application.receipt.usecase.ExtractReceipt;
 import io.github.hirannor.hexadocs.application.receipt.usecase.ReceiptExtracting;
+import io.github.hirannor.hexadocs.domain.document.Document;
+import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
+import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateDetector;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidator;
 import io.github.hirannor.hexadocs.infrastructure.messaging.MessagePublisher;
@@ -44,6 +50,12 @@ import java.util.stream.Collectors;
  * The new receipt is validated with the domain's {@link ReceiptValidator} before it is stored, in memory and outside
  * any transaction, so its validation status and findings are stored with it. Findings never fail the stage: a
  * receipt that needs review is stored, the job continues, and {@link ReceiptExtracted} is published as for any other.
+ * <p>
+ * Duplicates: before the model call, the stored file is read without a transaction and its
+ * {@link ContentFingerprint} is computed. In the result transaction, after the job row is locked, the earlier
+ * receipts of the knowledge base with the same fingerprint or purchase date are loaded and the domain's
+ * {@link ReceiptDuplicateDetector} records whether the receipt is a confirmed or suspected duplicate. The status is
+ * stored with the receipt; a duplicate is kept, never fails the stage and continues like any other receipt.
  */
 @Service
 class ReceiptExtractionService implements ReceiptExtracting {
@@ -52,24 +64,31 @@ class ReceiptExtractionService implements ReceiptExtracting {
 
     private static final String PAGE_SEPARATOR = "\n\n";
 
+    private final DocumentMetadataRepository documents;
+    private final DocumentStorage documentStorage;
     private final DocumentTextStorage documentTexts;
     private final ReceiptExtractor extractor;
     private final ReceiptRepository receipts;
     private final IngestionJobRepository ingestionJobs;
     private final MessagePublisher messages;
     private final ReceiptValidator validator;
+    private final ReceiptDuplicateDetector duplicateDetector;
     private final TransactionOperations transactions;
 
-    ReceiptExtractionService(final DocumentTextStorage documentTexts, final ReceiptExtractor extractor,
+    ReceiptExtractionService(final DocumentMetadataRepository documents, final DocumentStorage documentStorage,
+                             final DocumentTextStorage documentTexts, final ReceiptExtractor extractor,
                              final ReceiptRepository receipts, final IngestionJobRepository ingestionJobs,
                              final MessagePublisher messages, final ReceiptValidator validator,
                              final PlatformTransactionManager transactionManager) {
+        this.documents = documents;
+        this.documentStorage = documentStorage;
         this.documentTexts = documentTexts;
         this.extractor = extractor;
         this.receipts = receipts;
         this.ingestionJobs = ingestionJobs;
         this.messages = messages;
         this.validator = validator;
+        this.duplicateDetector = new ReceiptDuplicateDetector();
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -106,10 +125,12 @@ class ReceiptExtractionService implements ReceiptExtracting {
                 throw new IllegalStateException("Extracted text not found for documentId: " + command.documentId());
             }
 
+            final ContentFingerprint fingerprint = fingerprintOf(command.documentId());
+
             final ExtractedReceipt extracted = extractor.extract(text);
 
             final Receipt receipt = Receipt.create(CreateReceipt.issue(command.documentId(),
-                    command.knowledgeBaseId(), extracted.merchantName(), extracted.purchaseDate(),
+                    command.knowledgeBaseId(), fingerprint, extracted.merchantName(), extracted.purchaseDate(),
                     extracted.purchaseTime(), extracted.currency(), extracted.lineItems(), extracted.adjustments(),
                     extracted.taxes(), extracted.total()));
 
@@ -131,6 +152,9 @@ class ReceiptExtractionService implements ReceiptExtracting {
                     return false;
                 }
 
+                receipt.checkDuplicates(duplicateDetector, receipts.findDuplicateCandidates(
+                        receipt.knowledgeBaseId(), receipt.contentFingerprint(), receipt.purchaseDate()));
+
                 ingestionJobs.save(job);
                 receipts.save(receipt);
 
@@ -146,8 +170,9 @@ class ReceiptExtractionService implements ReceiptExtracting {
                 return;
             }
 
-            LOGGER.info("Receipt stored | documentId={} | receiptId={}", command.documentId().asText(),
-                    receipt.id().asText());
+            LOGGER.info("Receipt stored | documentId={} | receiptId={} | duplicateStatus={} | duplicateOf={}",
+                    command.documentId().asText(), receipt.id().asText(), receipt.duplicateStatus(),
+                    receipt.duplicateOf() == null ? null : receipt.duplicateOf().asText());
 
         } catch (final Exception e) {
             if (e instanceof InterruptedException) {
@@ -159,6 +184,20 @@ class ReceiptExtractionService implements ReceiptExtracting {
 
             messages.publish(ReceiptExtractionFailed.record(command.ingestionJobId(), failureMessage(e)));
         }
+    }
+
+    /**
+     * Reads the document's stored file and fingerprints its bytes. Runs outside any transaction.
+     */
+    private ContentFingerprint fingerprintOf(final DocumentId documentId) {
+        final Document document = documents.findById(documentId)
+                .orElseThrow(() -> new IllegalStateException("Document not found: " + documentId.asText()));
+
+        final byte[] content = documentStorage.loadById(documentId, document.mediaType())
+                .orElseThrow(() -> new IllegalStateException("Stored file not found for documentId: "
+                        + documentId.asText()));
+
+        return ContentFingerprint.of(content);
     }
 
     private static String failureMessage(final Exception failure) {

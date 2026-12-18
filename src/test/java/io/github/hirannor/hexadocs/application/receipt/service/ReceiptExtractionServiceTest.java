@@ -2,17 +2,27 @@ package io.github.hirannor.hexadocs.application.receipt.service;
 
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractedPage;
 import io.github.hirannor.hexadocs.application.document.port.extraction.ExtractionMethod;
+import io.github.hirannor.hexadocs.application.document.port.storage.document.DocumentStorage;
 import io.github.hirannor.hexadocs.application.document.port.storage.documenttext.DocumentTextStorage;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ExtractedReceipt;
 import io.github.hirannor.hexadocs.application.receipt.port.extraction.ReceiptExtractor;
 import io.github.hirannor.hexadocs.application.receipt.usecase.ExtractReceipt;
+import io.github.hirannor.hexadocs.domain.document.Document;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
+import io.github.hirannor.hexadocs.domain.document.DocumentLanguage;
+import io.github.hirannor.hexadocs.domain.document.DocumentMediaType;
+import io.github.hirannor.hexadocs.domain.document.DocumentMetadataRepository;
+import io.github.hirannor.hexadocs.domain.document.DocumentType;
+import io.github.hirannor.hexadocs.domain.document.FileReference;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJob;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobId;
 import io.github.hirannor.hexadocs.domain.ingestionjob.IngestionJobRepository;
 import io.github.hirannor.hexadocs.domain.ingestionjob.JobStatus;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
+import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptLineItem;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationCode;
@@ -30,6 +40,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -54,10 +65,18 @@ class ReceiptExtractionServiceTest {
 
     private static final Instant UPDATED_AT = Instant.parse("2026-01-01T00:00:00Z");
 
+    /**
+     * SHA-256 of the stored file content {@code "abc"} (FIPS 180-2 test vector).
+     */
+    private static final ContentFingerprint FILE_FINGERPRINT =
+            ContentFingerprint.from("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
     private final IngestionJobId jobId = IngestionJobId.generate();
 
+    private DocumentMetadataRepository documents;
+    private DocumentStorage documentStorage;
     private DocumentTextStorage documentTexts;
     private ReceiptExtractor extractor;
     private ReceiptRepository receipts;
@@ -69,6 +88,8 @@ class ReceiptExtractionServiceTest {
 
     @BeforeEach
     void setUp() {
+        documents = mock(DocumentMetadataRepository.class);
+        documentStorage = mock(DocumentStorage.class);
         documentTexts = mock(DocumentTextStorage.class);
         extractor = mock(ReceiptExtractor.class);
         receipts = mock(ReceiptRepository.class);
@@ -81,11 +102,19 @@ class ReceiptExtractionServiceTest {
                 new ExtractedPage(1, "SHOP LTD", ExtractionMethod.OCR),
                 new ExtractedPage(2, "MILK 2.50\nTOTAL 2.50", ExtractionMethod.OCR)));
 
+        when(documents.findById(documentId)).thenReturn(Optional.of(Document.empty().id(documentId)
+                .kbId(knowledgeBaseId).name("receipt.png").fileReference(FileReference.of(documentId.asText()))
+                .language(DocumentLanguage.ENGLISH).mediaType(DocumentMediaType.PNG)
+                .documentType(DocumentType.RECEIPT).createDocument()));
+        when(documentStorage.loadById(documentId, DocumentMediaType.PNG))
+                .thenReturn(Optional.of("abc".getBytes(StandardCharsets.US_ASCII)));
+
         when(ingestionJobs.findById(jobId)).thenReturn(Optional.of(job(JobStatus.RUNNING, false)));
         locked = job(JobStatus.RUNNING, false);
         when(ingestionJobs.findByIdForUpdate(jobId)).thenAnswer(invocation -> Optional.of(locked));
 
-        service = new ReceiptExtractionService(documentTexts, extractor, receipts, ingestionJobs, messages,
+        service = new ReceiptExtractionService(documents, documentStorage, documentTexts, extractor, receipts,
+                ingestionJobs, messages,
                 new ReceiptValidator(new BigDecimal("0.01"),
                         Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC)),
                 transactionManager);
@@ -101,6 +130,79 @@ class ReceiptExtractionServiceTest {
         verify(receipts).save(receipt.capture());
         assertThat(receipt.getValue().validationStatus()).isEqualTo(ReceiptValidationStatus.VALID);
         assertThat(receipt.getValue().validationFindings()).isEmpty();
+    }
+
+    @Test
+    void receiptWithoutEarlierMatchIsStoredUniqueWithTheFingerprintOfItsFile() {
+        when(extractor.extract(anyString())).thenReturn(extracted());
+
+        service.extract(command());
+
+        verify(receipts).findDuplicateCandidates(knowledgeBaseId, FILE_FINGERPRINT, LocalDate.of(2026, 12, 17));
+        final ArgumentCaptor<Receipt> receipt = ArgumentCaptor.forClass(Receipt.class);
+        verify(receipts).save(receipt.capture());
+        assertThat(receipt.getValue().contentFingerprint()).isEqualTo(FILE_FINGERPRINT);
+        assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.UNIQUE);
+        assertThat(receipt.getValue().duplicateOf()).isNull();
+    }
+
+    @Test
+    void identicalFileIsStoredAsConfirmedDuplicateAndTheJobContinues() {
+        final Receipt original = storedReceipt(FILE_FINGERPRINT, "OTHER SHOP", "99.00");
+        when(receipts.findDuplicateCandidates(knowledgeBaseId, FILE_FINGERPRINT, LocalDate.of(2026, 12, 17)))
+                .thenReturn(List.of(original));
+        when(extractor.extract(anyString())).thenReturn(extracted());
+
+        service.extract(command());
+
+        final ArgumentCaptor<Receipt> receipt = ArgumentCaptor.forClass(Receipt.class);
+        verify(receipts).save(receipt.capture());
+        assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.CONFIRMED);
+        assertThat(receipt.getValue().duplicateOf()).isEqualTo(original.id());
+        verify(messages).publish(isA(ReceiptExtracted.class));
+        verify(messages, never()).publish(isA(ReceiptExtractionFailed.class));
+        assertThat(locked.structuredDataStored()).isTrue();
+    }
+
+    @Test
+    void differentFileWithMatchingDataIsStoredAsSuspectedDuplicate() {
+        final Receipt original = storedReceipt(ContentFingerprint.of(new byte[]{9}), "Shop Ltd.", "2.50");
+        when(receipts.findDuplicateCandidates(knowledgeBaseId, FILE_FINGERPRINT, LocalDate.of(2026, 12, 17)))
+                .thenReturn(List.of(original));
+        when(extractor.extract(anyString())).thenReturn(extracted());
+
+        service.extract(command());
+
+        final ArgumentCaptor<Receipt> receipt = ArgumentCaptor.forClass(Receipt.class);
+        verify(receipts).save(receipt.capture());
+        assertThat(receipt.getValue().duplicateStatus()).isEqualTo(ReceiptDuplicateStatus.SUSPECTED);
+        assertThat(receipt.getValue().duplicateOf()).isEqualTo(original.id());
+    }
+
+    @Test
+    void duplicateCandidatesAreLoadedAfterTheJobIsLockedInTheResultTransaction() {
+        when(extractor.extract(anyString())).thenReturn(extracted());
+
+        service.extract(command());
+
+        final InOrder order = inOrder(documentStorage, extractor, transactionManager, ingestionJobs, receipts);
+        order.verify(documentStorage).loadById(documentId, DocumentMediaType.PNG);
+        order.verify(extractor).extract(anyString());
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(ingestionJobs).findByIdForUpdate(jobId);
+        order.verify(receipts).findDuplicateCandidates(any(), any(), any());
+        order.verify(receipts).save(any(Receipt.class));
+        order.verify(transactionManager).commit(any());
+    }
+
+    @Test
+    void missingStoredFileFailsTheStageWithoutCallingTheExtractor() {
+        when(documentStorage.loadById(documentId, DocumentMediaType.PNG)).thenReturn(Optional.empty());
+
+        service.extract(command());
+
+        assertFailed("Stored file not found for documentId: " + documentId.asText());
+        verifyNoInteractions(extractor, transactionManager);
     }
 
     @Test
@@ -181,6 +283,7 @@ class ReceiptExtractionServiceTest {
 
         service.extract(command());
 
+        verify(receipts, never()).findDuplicateCandidates(any(), any(), any());
         verify(receipts, never()).save(any());
         verify(ingestionJobs, never()).save(any());
         verifyNoInteractions(messages);
@@ -204,7 +307,7 @@ class ReceiptExtractionServiceTest {
 
         service.extract(command());
 
-        verifyNoInteractions(extractor, documentTexts, receipts, transactionManager);
+        verifyNoInteractions(extractor, documentTexts, documentStorage, receipts, transactionManager);
         verify(ingestionJobs, never()).findByIdForUpdate(any());
         final ArgumentCaptor<ReceiptExtracted> event = ArgumentCaptor.forClass(ReceiptExtracted.class);
         verify(messages).publish(event.capture());
@@ -218,7 +321,7 @@ class ReceiptExtractionServiceTest {
 
         service.extract(command());
 
-        verifyNoInteractions(extractor, documentTexts, receipts, transactionManager, messages);
+        verifyNoInteractions(extractor, documentTexts, documentStorage, receipts, transactionManager, messages);
     }
 
     @Test
@@ -299,6 +402,15 @@ class ReceiptExtractionServiceTest {
                 .structuredDataStored(structuredDataStored)
                 .updatedAt(UPDATED_AT)
                 .create();
+    }
+
+    /**
+     * A receipt stored earlier in the same knowledge base, from another document, on the same day in EUR.
+     */
+    private Receipt storedReceipt(final ContentFingerprint fingerprint, final String merchant, final String total) {
+        return Receipt.create(CreateReceipt.issue(DocumentId.generate(), knowledgeBaseId, fingerprint, merchant,
+                LocalDate.of(2026, 12, 17), null, Currency.getInstance("EUR"), List.of(), List.of(), List.of(),
+                new BigDecimal(total)));
     }
 
     private static ExtractedReceipt extracted() {

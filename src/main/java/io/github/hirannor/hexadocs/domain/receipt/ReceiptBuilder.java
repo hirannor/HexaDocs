@@ -13,6 +13,7 @@ public class ReceiptBuilder {
     private ReceiptId id;
     private DocumentId documentId;
     private KnowledgeBaseId knowledgeBaseId;
+    private ContentFingerprint contentFingerprint;
     private String merchantName;
     private LocalDate purchaseDate;
     private LocalTime purchaseTime;
@@ -23,6 +24,8 @@ public class ReceiptBuilder {
     private BigDecimal total;
     private ReceiptValidationStatus validationStatus = ReceiptValidationStatus.PENDING;
     private List<ReceiptValidationFinding> validationFindings = List.of();
+    private ReceiptDuplicateStatus duplicateStatus = ReceiptDuplicateStatus.PENDING;
+    private ReceiptId duplicateOf;
 
     public ReceiptBuilder id(final ReceiptId id) {
         this.id = id;
@@ -36,6 +39,11 @@ public class ReceiptBuilder {
 
     public ReceiptBuilder knowledgeBaseId(final KnowledgeBaseId knowledgeBaseId) {
         this.knowledgeBaseId = knowledgeBaseId;
+        return this;
+    }
+
+    public ReceiptBuilder contentFingerprint(final ContentFingerprint contentFingerprint) {
+        this.contentFingerprint = contentFingerprint;
         return this;
     }
 
@@ -89,8 +97,19 @@ public class ReceiptBuilder {
         return this;
     }
 
+    public ReceiptBuilder duplicateStatus(final ReceiptDuplicateStatus duplicateStatus) {
+        this.duplicateStatus = duplicateStatus;
+        return this;
+    }
+
+    public ReceiptBuilder duplicateOf(final ReceiptId duplicateOf) {
+        this.duplicateOf = duplicateOf;
+        return this;
+    }
+
     public Receipt create() {
-        return new Receipt(id, documentId, knowledgeBaseId, merchantName, purchaseDate, purchaseTime, currency,
-                lineItems, adjustments, taxes, total, validationStatus, validationFindings);
+        return new Receipt(id, documentId, knowledgeBaseId, contentFingerprint, merchantName, purchaseDate,
+                purchaseTime, currency, lineItems, adjustments, taxes, total, validationStatus, validationFindings,
+                duplicateStatus, duplicateOf);
     }
 }

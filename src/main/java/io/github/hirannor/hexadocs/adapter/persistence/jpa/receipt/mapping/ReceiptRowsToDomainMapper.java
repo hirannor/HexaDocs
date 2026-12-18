@@ -4,6 +4,7 @@ import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.ReceiptEntity
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.ReceiptRows;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptId;
@@ -19,10 +20,12 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
 
     private final ReceiptValidationStatusEntityToDomainMapper mapStatus;
     private final ReceiptValidationCodeEntityToDomainMapper mapCode;
+    private final ReceiptDuplicateStatusEntityToDomainMapper mapDuplicateStatus;
 
     public ReceiptRowsToDomainMapper() {
         this.mapStatus = new ReceiptValidationStatusEntityToDomainMapper();
         this.mapCode = new ReceiptValidationCodeEntityToDomainMapper();
+        this.mapDuplicateStatus = new ReceiptDuplicateStatusEntityToDomainMapper();
     }
 
     @Override
@@ -34,6 +37,7 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
         return Receipt.empty().id(ReceiptId.from(entity.getReceiptId()))
                 .documentId(DocumentId.from(entity.getDocumentId()))
                 .knowledgeBaseId(KnowledgeBaseId.from(entity.getKnowledgeBaseId()))
+                .contentFingerprint(ContentFingerprint.from(entity.getContentFingerprint()))
                 .merchantName(entity.getMerchantName()).purchaseDate(entity.getPurchaseDate())
                 .purchaseTime(entity.getPurchaseTime())
                 .currency(Optional.ofNullable(entity.getCurrencyCode()).map(Currency::getInstance).orElse(null))
@@ -51,6 +55,8 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
                         .map(finding -> ReceiptValidationFinding.of(mapCode.apply(finding.getCode()),
                                 finding.getLineNumber(), finding.getMessage()))
                         .toList())
+                .duplicateStatus(mapDuplicateStatus.apply(entity.getDuplicateStatus()))
+                .duplicateOf(Optional.ofNullable(entity.getDuplicateOfReceiptId()).map(ReceiptId::from).orElse(null))
                 .create();
     }
 }
