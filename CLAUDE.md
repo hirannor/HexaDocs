@@ -141,6 +141,7 @@ For every change:
   - query classification or rewriting, document classification, prompts, context building, `ChatService`
   - ingestion event wiring
   It stays mandatory when new document or media types are added. If you're unsure whether a change qualifies, run it.
+- **Receipt suite** (development and held-out sets, behaviour checks) from `docs/RAG-EVALUATION.md`, using `samples/receipt_1.png` … `receipt_5.png`: additionally required for changes to how chat answers receipt questions (answering from structured receipt data, receipt summaries in the index) and to image OCR. Compare with its recorded baseline; never tune against the held-out set.
 - **Targeted verification** for unrelated changes, such as web UI or REST mapping, a table outside the RAG path, documentation or logging: `./mvnw verify` plus a check aimed at the changed behaviour (an endpoint call, a startup log line, or read-only SQL).
 - **Documentation check** (every change, see Documentation):
   - The diff is checked against the update triggers, and the updated statements are checked against the implementation.
