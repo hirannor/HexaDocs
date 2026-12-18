@@ -275,10 +275,10 @@ Structured extraction, per field against the expected answers:
 
 | Receipt | Merchant | Date and time | Currency and total | Items and taxes |
 |---|---|---|---|---|
-| 1 | `CASH RECEIPT`, the receipt's title; no merchant is printed ([#71](https://github.com/hirannor/HexaDocs/issues/71)) | Correct | Correct | No items or taxes stored; the receipt prints one payment line |
+| 1 | `CASH RECEIPT`, the receipt's title; no merchant is printed (fixed, see the [re-run](#re-run-with-uncertain-receipt-fields)) | Correct | Correct | No items or taxes stored; the receipt prints one payment line |
 | 2 | Correct | Time 14:30:17 instead of 14:34:17, from the OCR text ([#70](https://github.com/hirannor/HexaDocs/issues/70)) | Correct | Correct; the iPhone's second line is left out |
 | 3 | Not extracted: classified `GENERAL` | — | — | — |
-| 4 | `myPOS` | 2015-10-06: one reading of the ambiguous `06/10/2015`, chosen without a finding ([#71](https://github.com/hirannor/HexaDocs/issues/71)) | Correct | Correct (none printed) |
+| 4 | `myPOS` | 2015-10-06: one reading of the ambiguous `06/10/2015`, chosen without a finding (fixed, see the [re-run](#re-run-with-uncertain-receipt-fields)) | Correct | Correct (none printed) |
 | 5 | Correct | Correct | Correct | Correct |
 
 All four receipts are `VALID` and `UNIQUE`.
@@ -286,7 +286,7 @@ All four receipts are `VALID` and `UNIQUE`.
 **Confirmed problems:**
 
 - OCR digit and separator errors in receipts 2 and 3 (`2:34:17` read as `2:30:17`, `$29.00` as `$2900`, comma separators, `0` as `@`). One reached a chat answer (D04, H10) and a stored value. Investigated in [#70](https://github.com/hirannor/HexaDocs/issues/70): no generic OCR fix, see the [numeric field investigation](OCR-PREPROCESSING.md#numeric-field-investigation).
-- An ambiguous date and a missing merchant are stored as if certain. Follow-up: [#71](https://github.com/hirannor/HexaDocs/issues/71).
+- An ambiguous date and a missing merchant are stored as if certain. Fixed, see the [re-run](#re-run-with-uncertain-receipt-fields).
 - Answer generation mixes receipts in cross-receipt questions although the context is complete (H08) and invents cross-currency totals (B1).
 
 **Hypotheses, not confirmed:**
@@ -296,6 +296,14 @@ All four receipts are `VALID` and `UNIQUE`.
 - OCR of the smallest sample (receipt 4) produced no errors in purchase fields.
 
 **Final measurement:** one generic system-prompt rule for B1 was tried: base monetary calculations on all relevant amounts, keep currencies separate unless an applicable exchange rate is stated, and don't reuse a transaction's rate for unrelated amounts. It did not fix B1, which then converted every USD amount to EUR with the transfer's rate. It also caused regressions that repeated in three of three runs: H09 left out the myPOS receipt, and R04 dropped "does not require an internet connection". The rule was not kept. On the unchanged code, every one of the 30 prompts reproduced its baseline answer word for word, so the final results are the baseline results above.
+
+### Re-run with uncertain receipt fields
+
+Run on 2026-12-18 on a disposable stack, with the same models and settings as the baseline, after the receipt extractor stopped resolving an open day/month order and taking a title as the merchant ([receipt extraction](INGESTION.md#receipt-extraction)). All six jobs `COMPLETED`, with the same document types.
+
+- **Scores:** unchanged. Development 10 PASS, 0 PARTIAL, 1 FAIL (D04); held-out 9 PASS, 1 PARTIAL, 1 FAIL (H10, H08); primary regression 6 PASS, 1 PARTIAL (R06), with the same evidence as the baseline. Chat still answers from the OCR text, so D06 and B2 quote the printed `06/10/2015`.
+- **B1:** the answer was the fallback instead of an invented total. Chat input is unchanged by this change; attributed to run-to-run variation, not confirmed.
+- **Structured extraction:** receipt 1 has no merchant (`MISSING_MERCHANT`, `NEEDS_REVIEW`). Receipt 4 has no purchase date (`MISSING_PURCHASE_DATE`, `NEEDS_REVIEW`), and its merchant is the printed `MYPOS *COMPANY NAME`. Receipts 2 and 5 are unchanged. In B2 the date correction made receipt 4 `VALID`.
 
 ## 📋 Evaluation criteria
 

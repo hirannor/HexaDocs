@@ -57,6 +57,16 @@ class ReceiptValidatorTest {
     }
 
     @Test
+    void missingPurchaseDateMessageCoversAnAmbiguousDate() {
+        final Receipt receipt = receiptOf("SHOP", null, List.of(), List.of(), List.of(), "10.00");
+
+        assertThat(validator.validate(receipt).findings()).singleElement().satisfies(finding -> {
+            assertThat(finding.code()).isEqualTo(ReceiptValidationCode.MISSING_PURCHASE_DATE);
+            assertThat(finding.message()).isEqualTo("The purchase date is not printed or can't be read unambiguously");
+        });
+    }
+
+    @Test
     void blankMerchantCountsAsMissing() {
         final Receipt receipt = receiptOf("  ", TODAY, List.of(), List.of(), List.of(), "10.00");
 
