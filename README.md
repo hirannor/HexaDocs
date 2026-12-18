@@ -165,7 +165,7 @@ The first start builds the application image and downloads the configured Ollama
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default, precedence, local vs. Docker Compose, AI provider profiles |
 | [Deployment](docs/DEPLOYMENT.md) | Docker Compose on CPU, NVIDIA and AMD, GPU verification, volumes, lifecycle commands |
 | [Development](docs/DEVELOPMENT.md) | Build and tests, CI, running from the IDE, Tesseract setup, pre-release schema policy, where to document what |
-| [RAG Evaluation](docs/RAG-EVALUATION.md) | Regression suites with the [sample manual](samples/hexadocs_rag_test.pdf) |
+| [RAG Evaluation](docs/RAG-EVALUATION.md) | Regression suites with the [sample manual](samples/hexadocs_rag_test.pdf) and the receipt samples |
 | [OCR Preprocessing](docs/OCR-PREPROCESSING.md) | How the image preprocessing steps were measured and chosen |
 | [Roadmap](docs/ROADMAP.md) | Planned development phases |
 
@@ -185,7 +185,7 @@ HexaDocs is under active development and not released yet. Only implemented capa
 ## Limitations
 
 - **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted, and a wrong AI product mapping is reused until its category is corrected in the receipt review ([details](docs/INGESTION.md#limitations)).
-- **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
+- **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings. Receipts are answered from their OCR text, and questions across several receipts can mix them up or invent cross-currency totals ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
 - **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).
 - **Hardware:** AMD GPU acceleration under WSL2 is experimental ([details](docs/DEPLOYMENT.md#limitations)).

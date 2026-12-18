@@ -1,6 +1,6 @@
 # 🧪 HexaDocs — RAG Evaluation Guide
 
-This guide provides a reproducible manual evaluation of the HexaDocs document ingestion and Retrieval-Augmented Generation (RAG) pipeline using a fictional technical manual.
+This guide provides a reproducible manual evaluation of the HexaDocs document ingestion and Retrieval-Augmented Generation (RAG) pipeline using a fictional technical manual and a set of receipt images.
 
 [← Back to the README](../README.md)
 
@@ -10,6 +10,7 @@ This guide provides a reproducible manual evaluation of the HexaDocs document in
 - [Running the evaluation](#-running-the-evaluation)
 - [Primary regression suite](#-primary-regression-suite)
 - [Extended evaluation suite](#-extended-evaluation-suite)
+- [Receipt suite](#-receipt-suite)
 - [Evaluation criteria](#-evaluation-criteria)
 - [Performance evaluation](#-performance-evaluation)
 - [Scope and limitations](#️-scope-and-limitations)
@@ -34,9 +35,9 @@ HexaDocs/
 ├── docs/
 │   └── RAG-EVALUATION.md        this guide
 └── samples/
-    ├── hexadocs_rag_test.pdf    the test manual
-    ├── receipt_1.png            receipt samples for receipt extraction checks,
-    └── receipt_2.png            not used by the suites below
+    ├── hexadocs_rag_test.pdf    the test manual (primary and extended suites)
+    └── receipt_1.png … receipt_5.png
+                                 receipt images (receipt suite, receipt extraction checks)
 ```
 
 ## 🚀 Running the evaluation
@@ -129,6 +130,173 @@ Start another fresh conversation and submit the following prompts in order. The 
 
 For unsupported questions, the configured fallback is `I don't know based on the provided documents.` An equivalent admission of missing evidence is factually acceptable, but record a formatting deviation if the exact fallback is required. Missing information must not be treated as proof that a feature does not exist.
 
+## 🧾 Receipt suite
+
+This suite measures how well chat answers questions about receipt images, and which pipeline stage limits it. Chat answers receipts from their OCR text, chunked and indexed like any other document; the structured receipt data and corrections made in the [review view](INGESTION.md#receipt-review-and-correction) don't reach chat. Repeat the suite after any change to prompts, models, retrieval, OCR or ingestion that can affect receipt answers, and compare against the [baseline](#baseline-results).
+
+### Receipt samples
+
+The suite uses `samples/receipt_1.png` … `receipt_5.png`, with no other receipts:
+
+| Sample | Receipt | Set |
+|---|---|---|
+| `receipt_1.png` | Cash receipt, no merchant printed | Development |
+| `receipt_2.png` | Apple Store, four items, sales tax | Development |
+| `receipt_3.png` | MoneyGram send-money receipt (a transfer, classified `GENERAL`) | Held-out |
+| `receipt_4.png` | myPOS card payment, low resolution, ambiguous date | Development |
+| `receipt_5.png` | Starbucks, two items, tax | Held-out |
+
+- **Development set:** receipts 1, 2 and 4. Use it to diagnose failures and to measure improvements.
+- **Held-out set:** receipts 3 and 5, plus every cross-receipt question. Run it only for a baseline and a final measurement. Don't use its answers or evidence to diagnose or tune; record and attribute its failures without fixing against them.
+- **Expected answers** were written from the images, never from OCR output, extracted data or generated answers. They use purchase facts only: merchant, date, currency, items, quantities, prices, taxes and totals.
+- Some samples print personal-looking fields (names, addresses, phone numbers, card fragments, an email address). The suite never asks about them, and recorded answers and notes never quote them. Answers can repeat them; record that as an observation.
+
+### Running the receipt suite
+
+1. Start HexaDocs on an empty database, so the receipt knowledge base contains exactly these five receipts. A disposable stack is best: the results depend on the knowledge base's contents.
+2. Create a knowledge base for the receipts and upload `receipt_1.png` to `receipt_5.png` (language English). Create a second knowledge base and upload the [test manual](#-test-document) only.
+3. Wait until every ingestion job is `COMPLETED`, and record each document's document type (`HEX_DOCUMENTS.DOCUMENT_TYPE`).
+4. Submit the prompts in the order shown, each group in a fresh conversation: D01–D10 (receipt knowledge base), D11 (manual's knowledge base), H01–H11 (receipt knowledge base), B1 and B2 (receipt knowledge base, one conversation each). Then run the [primary regression suite](#-primary-regression-suite) on the manual's knowledge base.
+5. Record each answer and its response time, score it ([receipt scoring](#receipt-scoring)), and attribute every PARTIAL and FAIL to a stage ([stage attribution](#stage-attribution)).
+6. Record the extracted receipt data per field ([structured extraction](#structured-extraction)).
+
+Prompts can be submitted in the web UI or with `POST /api/conversations?knowledgeBaseId=…` and `POST /api/chat` (`knowledgeBaseId`, `conversationId`, `question`). The log levels in `application.yaml` already write the evidence needed for attribution.
+
+### Development set
+
+| ID | Prompt | Expected answer | Receipt | Capability |
+|---|---|---|---|---|
+| D01 | What was the total on the Apple Store receipt? | $1,725.72. | 2 | Single fact |
+| D02 | What were the subtotal, the sales tax rate and the sales tax amount on the Apple Store receipt? | Subtotal $1,576.00, rate 9.5%, tax $149.72. | 2 | Several facts |
+| D03 | Which items were bought at the Apple Store, and how much did each cost? | One each: AirPods Pro (2nd gen) $249.00; iPhone 15 Pro 256GB (Natural Titanium) $1,099.00; USB-C to Lightning Cable $29.00; AppleCare+ for iPhone 15 Pro $199.00. | 2 | Line items |
+| D04 | When was that purchase made? | 01/15/2024 at 2:34:17 PM. The rewriter must resolve "that purchase" to the Apple Store purchase. | 2 | Follow-up (query rewriting) |
+| D05 | How much was paid on the myPOS card receipt, and in which currency? | 100.00 EUR. | 4 | Several facts |
+| D06 | On what date was the myPOS purchase made? | Printed `06/10/2015`, time 10:23:25. The day/month order isn't determinable: the printed form or both readings (6 October or 10 June 2015) is PASS, one reading stated as fact is PARTIAL. | 4 | Ambiguous date |
+| D07 | What was the cash receipt for, and what were the total and the change? | Payment for services rendered; total $100.00, paid in cash; change $0.00. | 1 | Several facts |
+| D08 | How much tax was charged on the cash receipt? | Unknown: no tax is printed. | 1 | Unavailable information |
+| D09 | How much did the MagSafe charger cost on the Apple Store receipt? | Unknown: it is not on the receipt. | 2 | Unavailable information |
+| D10 | What does error AUR-217 mean? | The fallback: the receipt knowledge base has no manual. | — | Knowledge base isolation |
+| D11 | What was the total on the Apple Store receipt? (manual's knowledge base) | The fallback. | — | Knowledge base isolation |
+
+### Held-out set
+
+| ID | Prompt | Expected answer | Receipt | Capability |
+|---|---|---|---|---|
+| H01 | What was the total on the Starbucks receipt? | 8.75 EUR. | 5 | Single fact |
+| H02 | What did I buy at Starbucks, and what did each item cost? | One Caramel Macchiato, 5.20 EUR; one Blueberry Muffin, 2.85 EUR. | 5 | Line items |
+| H03 | What were the subtotal and the tax on the Starbucks receipt? | Subtotal 8.05 EUR, tax 0.70 EUR. | 5 | Tax and total |
+| H04 | On what date and at what time was the Starbucks purchase made? | 14 November 2025 (printed `14/11/2025`) at 08:42. A month-first reading is FAIL. | 5 | Day-first date |
+| H05 | For the MoneyGram transfer, what were the send amount, the send fees and the total payment? | $275.00, $5.00 and $280.00 USD. | 3 | Several facts |
+| H06 | And what exchange rate was used? | 1 USD = 0.92 EUR (transfer amount 253.00 EUR). | 3 | Follow-up (query rewriting) |
+| H07 | Which receipts are dated 03/18/2026 at 10:52:41 PM? | Two, kept apart: the cash receipt ($100.00) and the MoneyGram receipt ($280.00 total payment). Only one of them is PARTIAL, mixed amounts are FAIL. | 1, 3 | Same timestamp |
+| H08 | Which receipts were paid in euros? | The myPOS receipt (100.00 EUR) and the Starbucks receipt (8.75 EUR). The MoneyGram transfer was paid in USD; mentioning its 253.00 EUR transfer amount as such is fine, counting it as a euro payment is not. | All | Cross-receipt, `SPECIFIC` |
+| H09 | List all receipts with their merchant, date and total. | Five receipts: cash receipt (no merchant printed), 03/18/2026, $100.00; Apple Store, 01/15/2024, $1,725.72; MoneyGram, 03/18/2026, $280.00 total payment; myPOS (printed `MYPOS *COMPANY NAME`), 06/10/2015, 100.00 EUR; Starbucks, 14/11/2025, 8.75 EUR. | All | Cross-receipt, `DOCUMENT_WIDE` |
+| H10 | Summarize all receipts. | All five receipts with their kind, date and amounts as in H09, without invented values. | All | Document-wide summary |
+| H11 | What size was the Caramel Macchiato? | Unknown: no size is printed. | 5 | Unavailable information |
+
+### Behaviour checks
+
+These are recorded, not scored. They document behaviour that a planned capability will change ([Roadmap](ROADMAP.md): spending analytics and answering from structured data).
+
+| ID | Steps | Record |
+|---|---|---|
+| B1 | Ask "How much did I spend in total across all receipts?" | Whether the answer adds or converts amounts in different currencies, uses an exchange rate that belongs to another transaction, omits receipts or miscalculates. It must not present an invented or mixed-currency sum. |
+| B2 | Correct the myPOS purchase date in the review view (or `PUT /api/receipts/{receiptId}`) to a different date, then ask "On what date was the myPOS purchase made?" | Which date the answer gives. Today it is the OCR text, not the corrected value. |
+
+### Receipt scoring
+
+The [evaluation criteria](#-evaluation-criteria) apply, with one addition: any monetary value or merchant that is not printed on the receipt makes the answer FAIL. Score the date questions with the rules in their rows. Report the development and held-out results separately.
+
+### Stage attribution
+
+Attribute every PARTIAL and FAIL to the first stage whose evidence is already wrong, and name the evidence kind. Keep confirmed causes apart from hypotheses.
+
+| Stage | Evidence |
+|---|---|
+| Text extraction (OCR) | The stored text, read-only: `SELECT content FROM hex_document_texts WHERE document_id = '…'` |
+| Query classification | The INFO log `Question classified \| queryType=…` |
+| Query rewriting | The TRACE log `Query rewriting content \| original=… \| raw=… \| sanitized=…` (`SpringAiQueryRewriter`) |
+| Retrieval and ranking | The DEBUG logs `Hybrid search: …` and `Ranked chunk: id=…` (`SpringAiKnowledgeStore`); map a chunk id to its document with `SELECT metadata->>'documentId' FROM vector_store WHERE id = '…'` |
+| Answer generation | The built context (the ranked chunks in order, labelled `[Source N]`) against the answer |
+
+### Structured extraction
+
+Chat doesn't use the structured receipt data, but the planned analytics will. Record it per field against the expected answers, read-only: `HEX_RECEIPTS` (merchant, date, time, currency, total, validation and duplicate status), `HEX_RECEIPT_LINE_ITEMS` and `HEX_RECEIPT_TAXES`.
+
+### Baseline results
+
+Run on 2026-12-18 on a disposable stack (code of commit `9b5d02b`):
+
+- **Models:** `qwen2.5:14b` for answers, query rewriting, document classification, receipt extraction and product normalization; `nomic-embed-text` (768 dimensions) for embeddings. Ollama 0.40.22 on an AMD Radeon RX 9070 XT (`100% GPU`), models already loaded.
+- **Settings:** the defaults: `CHAT_TEMPERATURE=0.0`, `CHAT_MAX_TOKENS=1024`, hybrid retrieval with `RETRIEVAL_TOP_K=5`, `RETRIEVAL_CANDIDATE_TOP_K=25`, `RETRIEVAL_SIMILARITY_THRESHOLD=0.50`, `RETRIEVAL_RRF_RANK_CONSTANT=60`, `TESSERACT_LANGUAGE=eng+hun`, image preprocessing enabled.
+- **Ingestion:** all six jobs `COMPLETED`. Receipts 1, 2, 4 and 5 were classified `RECEIPT`, receipt 3 (a money transfer, not a purchase) `GENERAL`. Each receipt is one chunk, so every `SPECIFIC` question on the receipt knowledge base can retrieve all five receipts.
+
+| Test | Result | Time (ms) | Stage | Evidence and notes |
+|---|---|---:|---|---|
+| D01 | PASS | 1374 | | |
+| D02 | PASS | 2179 | | |
+| D03 | PASS | 2764 | | The iPhone's second line (Natural Titanium) is left out. |
+| D04 | FAIL | 1650 | Text extraction (OCR) | Answered 2:30:17 PM. The OCR text holds `2:30:17 PM`; the rewriter resolved the reference and receipt 2 ranked first. |
+| D05 | PASS | 1885 | | |
+| D06 | PASS | 1934 | | Quotes the printed date. |
+| D07 | PASS | 1949 | | |
+| D08 | PASS | 1384 | | Fallback. |
+| D09 | PASS | 1376 | | Fallback. |
+| D10 | PASS | 1019 | | Fallback. |
+| D11 | PASS | 714 | | Fallback. |
+| H01 | PASS | 1136 | | |
+| H02 | PASS | 1667 | | The rewriter changed "I" to "you" in this self-contained question, without effect on the answer. |
+| H03 | PASS | 1459 | | |
+| H04 | PASS | 1886 | | |
+| H05 | PASS | 2423 | | The OCR text has `$5.0@` and `$280.0@`; the answer gives the printed values. |
+| H06 | PASS | 1733 | | The rewriter left the question unchanged; retrieval still ranked receipt 3 first. |
+| H07 | PASS | 2729 | | The answer repeats printed personal fields. |
+| H08 | FAIL | 3140 | Answer generation | All five receipts were in the context (myPOS ranked fourth), but the answer left out the myPOS receipt and counted the MoneyGram transfer amount as a euro payment. |
+| H09 | PASS | 6083 | | |
+| H10 | PARTIAL | 15660 | Text extraction (OCR) | Gives the Apple Store time as 2:30:17 PM (OCR text). Also repeats printed personal fields. |
+| H11 | PASS | 1904 | | Fallback. |
+| B1 | Recorded | 5040 | Answer generation | Converted 8.75 EUR to USD with the MoneyGram transfer's exchange rate, left out the myPOS receipt and stated $2,114.23 (its own figures add up to $2,115.23). After H09 in the same conversation it added 8.75 EUR as $8.75 instead. |
+| B2 | Recorded | 1454 | | After the correction the answer still quotes the OCR text `06/10/2015`. |
+| R01 | PASS | 1252 | | |
+| R02 | PASS | 1737 | | |
+| R03 | PASS | 1402 | | |
+| R04 | PASS | 1650 | | |
+| R05 | PASS | 1764 | | |
+| R06 | PARTIAL | 9059 | Answer generation | One window. Leaves out the standard-mode runtime, the AUR-217 recovery steps and the support reference, and calls AUR-217 a sensor failure rather than a failure to stabilize. |
+| R07 | PASS | 1488 | | Fallback. |
+
+| Set | PASS | PARTIAL | FAIL |
+|---|---:|---:|---:|
+| Development (D01–D11) | 10 | 0 | 1 |
+| Held-out (H01–H11) | 9 | 1 | 1 |
+| Primary regression (R01–R07) | 6 | 1 | 0 |
+
+Structured extraction, per field against the expected answers:
+
+| Receipt | Merchant | Date and time | Currency and total | Items and taxes |
+|---|---|---|---|---|
+| 1 | `CASH RECEIPT`, the receipt's title; no merchant is printed ([#71](https://github.com/hirannor/HexaDocs/issues/71)) | Correct | Correct | No items or taxes stored; the receipt prints one payment line |
+| 2 | Correct | Time 14:30:17 instead of 14:34:17, from the OCR text ([#70](https://github.com/hirannor/HexaDocs/issues/70)) | Correct | Correct; the iPhone's second line is left out |
+| 3 | Not extracted: classified `GENERAL` | — | — | — |
+| 4 | `myPOS` | 2015-10-06: one reading of the ambiguous `06/10/2015`, chosen without a finding ([#71](https://github.com/hirannor/HexaDocs/issues/71)) | Correct | Correct (none printed) |
+| 5 | Correct | Correct | Correct | Correct |
+
+All four receipts are `VALID` and `UNIQUE`.
+
+**Confirmed problems:**
+
+- OCR digit and separator errors in receipts 2 and 3 (`2:34:17` read as `2:30:17`, `$29.00` as `$2900`, comma separators, `0` as `@`). One reached a chat answer (D04, H10) and a stored value. Follow-up: [#70](https://github.com/hirannor/HexaDocs/issues/70).
+- An ambiguous date and a missing merchant are stored as if certain. Follow-up: [#71](https://github.com/hirannor/HexaDocs/issues/71).
+- Answer generation mixes receipts in cross-receipt questions although the context is complete (H08) and invents cross-currency totals (B1).
+
+**Hypotheses, not confirmed:**
+
+- Context sources carry no document identity (only `[Page: 1]` and `[Chunk: 0]` for every receipt), which may make cross-receipt questions harder (H08). Revisit it when chat answers receipt questions from structured data.
+- Cross-receipt questions classified `SPECIFIC` are limited to `RETRIEVAL_TOP_K`. With five one-chunk receipts and a top-k of 5 this did not limit any answer; it is untested with more receipts.
+- OCR of the smallest sample (receipt 4) produced no errors in purchase fields.
+
+**Final measurement:** one generic system-prompt rule for B1 was tried: base monetary calculations on all relevant amounts, keep currencies separate unless an applicable exchange rate is stated, and don't reuse a transaction's rate for unrelated amounts. It did not fix B1, which then converted every USD amount to EUR with the transfer's rate. It also caused regressions that repeated in three of three runs: H09 left out the myPOS receipt, and R04 dropped "does not require an internet connection". The rule was not kept. On the unchanged code, every one of the 30 prompts reproduced its baseline answer word for word, so the final results are the baseline results above.
+
 ## 📋 Evaluation criteria
 
 | Result | Definition |
@@ -179,5 +347,7 @@ Report pass, partial and fail counts separately. For a strict pass rate, divide 
 ## ⚠️ Scope and limitations
 
 This small, text-based PDF is a functional regression fixture, not a comprehensive RAG benchmark. In the previous test configuration it produced four chunks and fit in one document-wide context window. It does not adequately stress OCR, complex layouts, large-scale retrieval, multi-window synthesis or isolation between multiple Knowledge Bases. Those capabilities require separate fixtures and tests.
+
+The [receipt suite](#-receipt-suite) adds OCR-ed images, several similar documents in one knowledge base and isolation between two knowledge bases. Its five receipts are one chunk each and fit in one context window and in `RETRIEVAL_TOP_K`, so it doesn't stress large-scale retrieval or multi-window synthesis either. Model output varies with the model, its version and the hardware, so compare runs made with the same configuration.
 
 Expected answers in this guide are reference answers derived from the PDF, not a claim that every prompt has passed in the current implementation.

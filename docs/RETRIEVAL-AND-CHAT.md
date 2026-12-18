@@ -119,6 +119,7 @@ For a `DOCUMENT_WIDE` question, all chunks of the knowledge base are read in doc
 ## Limitations
 
 - AI-generated answers may be incomplete or inaccurate.
+- Receipts are answered from their OCR text, not from the structured receipt data or its corrections. Questions across several receipts can mix them up, and a question about total spending can get an invented sum that adds or converts amounts in different currencies ([receipt suite baseline](RAG-EVALUATION.md#baseline-results)). Spending totals are planned as SQL analytics ([Roadmap](ROADMAP.md)).
 - Retrieval quality depends on text extraction, chunking, embedding quality and lexical relevance.
 - Query classification is rule-based and English-only; a document-wide request phrased differently is answered as a specific question.
 - Document-wide analysis makes one model call per context window plus a synthesis call, so large knowledge bases are slow to summarize.
