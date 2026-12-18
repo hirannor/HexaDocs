@@ -1,6 +1,6 @@
 # 📄 HexaDocs — Document Ingestion
 
-How an uploaded document becomes searchable knowledge: upload and media type detection, text extraction and OCR, document classification, processing by document type (including structured receipt extraction and product normalization), chunking and indexing.
+How an uploaded document becomes searchable knowledge: upload and media type detection, text extraction and OCR, document classification, processing by document type (including structured receipt extraction and product normalization), review and correction of extracted receipts, chunking and indexing.
 
 [← Back to the README](../README.md)
 
@@ -18,6 +18,7 @@ How an uploaded document becomes searchable knowledge: upload and media type det
 - [Receipt validation](#receipt-validation)
 - [Receipt duplicate detection](#receipt-duplicate-detection)
 - [Product normalization and categorization](#product-normalization-and-categorization)
+- [Receipt review and correction](#receipt-review-and-correction)
 - [Chunking and indexing](#chunking-and-indexing)
 - [Failure behaviour](#failure-behaviour)
 - [Limitations](#limitations)
@@ -150,7 +151,7 @@ A document classified as `RECEIPT` gets one more call to the chat provider (`Spr
 
 A value that is not printed is left empty; the model must not calculate. The output is parsed strictly: invalid JSON, an invalid date, time or currency code, a line item without a description, or a receipt with neither line items nor a total fails the job with that error. A receipt longer than `RECEIPT_EXTRACTOR_MAX_INPUT_CHARACTERS` fails rather than being cut.
 
-The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), its line items' [products and categories](#product-normalization-and-categorization), the job's progress and `ReceiptExtracted`. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat. The job completes without indexing when the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection), and for every receipt with `RECEIPT_INDEXING_ENABLED=false`. Check the values with read-only SQL:
+The receipt is stored in `HEX_RECEIPTS` with its line item, adjustment and tax tables (Liquibase `011-create-receipts.xml`), together with its [validation](#receipt-validation), its [duplicate status](#receipt-duplicate-detection), its line items' [products and categories](#product-normalization-and-categorization), the job's progress and `ReceiptExtracted`. A person can later [review and correct](#receipt-review-and-correction) it. A receipt's job completes only after its structured data is stored. Then the receipt is indexed for chat. The job completes without indexing when the receipt is a `CONFIRMED` [duplicate](#receipt-duplicate-detection), and for every receipt with `RECEIPT_INDEXING_ENABLED=false`. Check the values with read-only SQL:
 
 ```sql
 SELECT r.MERCHANT_NAME, r.PURCHASE_DATE, r.CURRENCY_CODE, r.TOTAL_AMOUNT,
@@ -161,7 +162,7 @@ ORDER BY r.CREATED_AT DESC, i.LINE_NUMBER;
 
 Settings: [Configuration](CONFIGURATION.md#receipt-extraction).
 
-> **Planned:** manual review of receipt data and further document types are on the [roadmap](ROADMAP.md) and not implemented.
+> **Planned:** further document types are on the [roadmap](ROADMAP.md) and not implemented.
 
 ## Receipt validation
 
@@ -239,7 +240,9 @@ FROM HEX_RECEIPTS r LEFT JOIN HEX_RECEIPTS o ON o.RECEIPT_ID = r.DUPLICATE_OF_RE
 ORDER BY r.CREATED_AT DESC;
 ```
 
-> **Planned:** spending analytics that leave out `CONFIRMED` duplicates, and review of `SUSPECTED` ones, are on the [roadmap](ROADMAP.md) and not implemented.
+A person decides `SUSPECTED` receipts in the [review view](#receipt-review-and-correction).
+
+> **Planned:** spending analytics that leave out `CONFIRMED` duplicates are on the [roadmap](ROADMAP.md) and not implemented.
 
 ## Product normalization and categorization
 
@@ -281,7 +284,38 @@ ORDER BY m.PRINTED_NAME_KEY, m.MERCHANT_KEY NULLS FIRST;
 
 Settings: [Configuration](CONFIGURATION.md#product-normalization).
 
-> **Planned:** manual review and editing of mappings and categories is on the [roadmap](ROADMAP.md) and not implemented.
+A wrong category is corrected per line item in the [review view](#receipt-review-and-correction), which also replaces the mapping for that printed name.
+
+## Receipt review and correction
+
+A person can review stored receipts, correct their data, change the category of a line item and decide suspected duplicates. It works on the stored `Receipt` only: no ingestion stage runs, no event is published, and the document, the ingestion job and the chat index are not touched. Every action runs in one short transaction that first locks the receipt row, and records `HEX_RECEIPTS.REVIEWED_AT` (empty until a person has reviewed the receipt; Liquibase `011-create-receipts.xml`).
+
+| Endpoint | Action |
+|---|---|
+| `GET /api/receipts?knowledgeBaseId=&validationStatus=&duplicateStatus=` | Lists receipts, latest stored first. Every parameter is optional; an unknown status is a `400` |
+| `GET /api/receipts/{receiptId}` | Shows one receipt with numbered line items (and their products and categories), adjustments, taxes, validation findings, duplicate status and `reviewed` |
+| `GET /api/receipts/categories` | Lists the product categories a line item can be filed under |
+| `PUT /api/receipts/{receiptId}` | Corrects the receipt |
+| `PUT /api/receipts/{receiptId}/line-items/{lineNumber}/category` | Changes the category of a line item |
+| `POST /api/receipts/{receiptId}/duplicate/confirm` and `/duplicate/dismiss` | Decides a suspected duplicate |
+
+Errors are `ProblemDetail` responses: `404` for an unknown receipt, `400` for invalid input (a malformed id, an unknown category, a currency that is not an ISO 4217 code, a line number the receipt does not have), `409` when the action does not fit the receipt's state.
+
+**Correction.** The request carries all header values (merchant, purchase date and time, currency, total) and all line items (description, quantity, unit price, discount, line total), and replaces what is stored, so a line item can be added or removed. A value left out is not printed. Adjustments and taxes stay as extracted and can't be edited. The receipt is [validated](#receipt-validation) again with the same rules and replaces its earlier status and findings, so a receipt whose findings are resolved becomes `VALID`; one that still doesn't add up stays `NEEDS_REVIEW` with the new findings, and is still recorded as reviewed. The [duplicate check](#receipt-duplicate-detection) is not repeated. A correction needs a description for every line item and at least one line item or a total. A line item keeps the product and category of the earlier line item with the same description; any other line item gets the product of a stored mapping (the merchant's before the one for any merchant) or, without one, its description under category `OTHER`. No model is called.
+
+**Category change.** The line item and every line item of the same receipt with the same printed name (compared like a [mapping key](#product-normalization-and-categorization)) get the category, and the product name when the request gives one. The change is also stored as the mapping for that printed name, replacing an earlier mapping with the same key: at the receipt's merchant when one is printed, otherwise for any merchant. A later receipt's line items with that name therefore resolve to the corrected product without a model call. The receipt and the mapping are written in one transaction. A mapping for any merchant applies in every knowledge base. The category must be one of the reference categories. A receipt stored before product normalization existed has no products to change (`409`).
+
+**Duplicate decision.** Only a `SUSPECTED` receipt can be decided, otherwise the answer is `409`. Confirming sets `CONFIRMED` and keeps `DUPLICATE_OF_RECEIPT_ID`; spending figures must not count it. Dismissing sets `UNIQUE` and clears `DUPLICATE_OF_RECEIPT_ID`, so the receipt is no longer flagged. Nothing is deleted.
+
+**Review view.** The **Receipts** button in the workspace page's top bar opens a dialog. Its list can be filtered by validation status (default: needs review), duplicate status and the active knowledge base. Selecting a receipt shows its findings and an editable form with the header values and line items, an *Add line* button and a category selector per line item. Category selectors and the duplicate buttons are disabled while there are unsaved edits, because they reload the receipt. Amounts are sent as typed numbers, with a comma or a point as the decimal separator.
+
+Check the outcome with read-only SQL:
+
+```sql
+SELECT r.RECEIPT_ID, r.MERCHANT_NAME, r.VALIDATION_STATUS, r.DUPLICATE_STATUS, r.REVIEWED_AT
+FROM HEX_RECEIPTS r
+ORDER BY r.REVIEWED_AT DESC NULLS LAST;
+```
 
 ## Chunking and indexing
 
@@ -304,9 +338,10 @@ The indexing result is recorded with `DocumentVectorIndexed`, and the job comple
 - Supported uploads are PDF, JPEG and PNG. Images are OCR-ed as one page after preprocessing. Blurred photos, skew beyond the deskew limit, perspective distortion, light text on a dark background and complex layouts (for example right-aligned price columns that Tesseract reads as a separate block) are still recognized poorly. An image with no recognizable text fails with `No text could be recognized in the image`. Images larger than 50 million pixels, CMYK JPEGs and other files the Java image decoder cannot read fail with `Image could not be read`. Multi-image documents and other image formats (TIFF, HEIC, WebP) are not supported.
 - OCR accuracy depends on document quality and the installed language data. Complex tables, mathematical expressions and document layouts may not be extracted perfectly.
 - Document classification knows only `GENERAL` and `RECEIPT`, sees only the leading `DOCUMENT_CLASSIFIER_MAX_INPUT_CHARACTERS` of the text, and can misclassify. The type is not shown in the UI or editable. Every ingestion needs the chat model: when it is unreachable, the job fails.
-- Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. Products are not normalized or categorized, and the stored data cannot be reviewed or corrected. Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
+- Receipt extraction copies what the OCR text and the model give; OCR errors and model mistakes end up in the stored values. The stored values can be corrected in the [review view](#receipt-review-and-correction). Extraction counts towards the stall threshold, and the upload progress shows `Indexing…` while it runs. With `RECEIPT_INDEXING_ENABLED=false` a receipt is not searchable in chat.
 - [Receipt validation](#receipt-validation) checks that the extracted figures agree with each other, not that they are right. A mistake that happens to reconcile passes: in a test, the model added a tax line that was not printed, and a receipt whose total was 0.50 above its line total became `VALID`. The model also decides which values are line items and adjustments, so a wrong split is flagged only if it breaks the arithmetic.
-- Validation cannot tell a receipt that is genuinely not itemized from one whose items were not extracted: with no line items the total is not reconciled and the receipt can be `VALID`. The receipt model has no subtotal, so subtotals are not checked. Validation runs once, at extraction. It can't be re-run yet, because there is no entry point for it, and a purchase date in a time zone ahead of the server can be reported as in the future.
-- [Receipt duplicate detection](#receipt-duplicate-detection) finds a re-photographed or re-scanned receipt only if OCR and the model extract the same merchant, date, currency and total both times; a misread value means `UNIQUE`. A `CONFIRMED` duplicate that was indexed before confirmed duplicates were kept out of indexing keeps its chunks, and there is no entry point to remove them. A duplicate status can't be changed yet, so a `CONFIRMED` receipt never becomes searchable later. Receipts are compared in the order the receipt stage stores them, so which of two duplicates is the original depends on which finishes extraction first, not on the upload order. Suspected duplicates cannot be resolved yet.
-- [Product normalization](#product-normalization-and-categorization) trusts the model: a wrong product name or category becomes a mapping and is reused for every later receipt with that printed name, in every knowledge base. Mappings can't be reviewed or edited yet; until then the only correction is SQL on `HEX_PRODUCT_MAPPINGS`, and already stored line items keep their product. Names match exactly after whitespace and case normalization, so OCR variants of one product (`TEJ 2,8%` and `TEJ 2.8%`) are separate mappings and each costs a model call. A receipt with unknown names needs one more model call. Line items stored before normalization existed have no product, and nothing normalizes them afterwards.
+- Validation cannot tell a receipt that is genuinely not itemized from one whose items were not extracted: with no line items the total is not reconciled and the receipt can be `VALID`. The receipt model has no subtotal, so subtotals are not checked. Validation runs at extraction and again after each correction in the [review view](#receipt-review-and-correction), and a purchase date in a time zone ahead of the server can be reported as in the future.
+- [Receipt duplicate detection](#receipt-duplicate-detection) finds a re-photographed or re-scanned receipt only if OCR and the model extract the same merchant, date, currency and total both times; a misread value means `UNIQUE`. A `CONFIRMED` duplicate that was indexed before confirmed duplicates were kept out of indexing keeps its chunks, and there is no entry point to remove them. A `CONFIRMED` receipt never becomes searchable later, and a `SUSPECTED` receipt is indexed before anyone decides it, so a duplicate confirmed in the review view keeps its chunks and stays retrievable in chat. Receipts are compared in the order the receipt stage stores them, so which of two duplicates is the original depends on which finishes extraction first, not on the upload order.
+- [Product normalization](#product-normalization-and-categorization) trusts the model: a wrong product name or category becomes a mapping and is reused for every later receipt with that printed name, in every knowledge base. A wrong category is corrected per line item in the [review view](#receipt-review-and-correction), which replaces the mapping for that printed name (at the receipt's merchant, or for any merchant when none is printed, and then in every knowledge base); there is no view that lists, edits or deletes mappings as such, and the line items of other receipts keep their product. Names match exactly after whitespace and case normalization, so OCR variants of one product (`TEJ 2,8%` and `TEJ 2.8%`) are separate mappings and each costs a model call. A receipt with unknown names needs one more model call. Line items stored before normalization existed have no product, and nothing normalizes them afterwards.
+- [Receipt review](#receipt-review-and-correction) corrects printed values, not the document: adjustments and taxes can't be edited, a correction does not repeat the duplicate check or change what chat retrieves. There is no bulk editing and no history of who changed what.
 - Changing the embedding model requires re-indexing, and changing its dimensions also a `vector_store` schema change ([Configuration](CONFIGURATION.md#openai-chat-and-embeddings)).

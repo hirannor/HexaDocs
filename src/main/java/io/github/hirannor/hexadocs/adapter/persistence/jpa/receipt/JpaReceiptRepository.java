@@ -1,16 +1,24 @@
 package io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt;
 
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptDuplicateStatusToEntityMapper;
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptModeller;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptRowsToDomainMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToAdjustmentEntitiesMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToLineItemEntitiesMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToTaxEntitiesMapper;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToValidationFindingEntitiesMapper;
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptValidationStatusToEntityMapper;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptDuplicateStatus;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptFilter;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptId;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptNotFound;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptRepository;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptValidationStatus;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +46,8 @@ class JpaReceiptRepository implements ReceiptRepository {
     private final Function<Receipt, List<ReceiptTaxEntity>> mapToTaxEntities;
     private final Function<Receipt, List<ReceiptValidationFindingEntity>> mapToValidationFindingEntities;
     private final Function<ReceiptRows, Receipt> mapToDomain;
+    private final Function<ReceiptValidationStatus, ReceiptValidationStatusEntity> mapValidationStatus;
+    private final Function<ReceiptDuplicateStatus, ReceiptDuplicateStatusEntity> mapDuplicateStatus;
 
     JpaReceiptRepository(final ReceiptSpringDataJpaRepository receipts,
                          final ReceiptLineItemSpringDataJpaRepository lineItems,
@@ -55,6 +65,8 @@ class JpaReceiptRepository implements ReceiptRepository {
         this.mapToTaxEntities = new ReceiptToTaxEntitiesMapper();
         this.mapToValidationFindingEntities = new ReceiptToValidationFindingEntitiesMapper();
         this.mapToDomain = new ReceiptRowsToDomainMapper();
+        this.mapValidationStatus = new ReceiptValidationStatusToEntityMapper();
+        this.mapDuplicateStatus = new ReceiptDuplicateStatusToEntityMapper();
     }
 
     @Override
@@ -71,6 +83,56 @@ class JpaReceiptRepository implements ReceiptRepository {
     @Transactional(readOnly = true)
     public Optional<Receipt> findByDocumentId(final DocumentId documentId) {
         return receipts.findByDocumentId(documentId.asText()).map(this::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Receipt> findById(final ReceiptId receiptId) {
+        return receipts.findByReceiptId(receiptId.asText()).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<Receipt> findByIdForUpdate(final ReceiptId receiptId) {
+        return receipts.findForUpdateByReceiptId(receiptId.asText()).map(this::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Receipt> findAll(final ReceiptFilter filter) {
+        final List<ReceiptValidationStatusEntity> validationStatuses = filter.validationStatus() == null
+                ? List.of(ReceiptValidationStatusEntity.values())
+                : List.of(mapValidationStatus.apply(filter.validationStatus()));
+        final List<ReceiptDuplicateStatusEntity> duplicateStatuses = filter.duplicateStatus() == null
+                ? List.of(ReceiptDuplicateStatusEntity.values())
+                : List.of(mapDuplicateStatus.apply(filter.duplicateStatus()));
+
+        final List<ReceiptEntity> found = filter.knowledgeBaseId() == null
+                ? receipts.findAllByStatuses(validationStatuses, duplicateStatuses)
+                : receipts.findAllByKnowledgeBaseIdAndStatuses(filter.knowledgeBaseId().asText(), validationStatuses,
+                duplicateStatuses);
+
+        return found.stream().map(this::toDomain).toList();
+    }
+
+    /**
+     * Updates the header row by dirty checking, then replaces the line item and validation finding rows: the old ones
+     * are deleted before the new ones are inserted, because their line and finding numbers are unique per receipt.
+     * The receipt row is locked first, so the update does not interleave with another review.
+     */
+    @Override
+    public void update(final Receipt receipt) {
+        final ReceiptEntity entity = receipts.findForUpdateByReceiptId(receipt.id().asText())
+                .orElseThrow(() -> new ReceiptNotFound("Receipt not found: " + receipt.id().asText()));
+
+        ReceiptModeller.applyChangesFrom(receipt).to(entity);
+
+        final String receiptId = receipt.id().asText();
+
+        lineItems.deleteAllByReceiptId(receiptId);
+        validationFindings.deleteAllByReceiptId(receiptId);
+
+        lineItems.saveAll(mapToLineItemEntities.apply(receipt));
+        validationFindings.saveAll(mapToValidationFindingEntities.apply(receipt));
     }
 
     /**

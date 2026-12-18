@@ -758,6 +758,11 @@ class ReceiptExtractionServiceTest {
         }
 
         @Override
+        public void saveOrReplace(final ProductMapping mapping) {
+            stored.put(mapping.key(), mapping);
+        }
+
+        @Override
         public Optional<ProductMapping> findByKey(final ProductMappingKey key) {
             return Optional.ofNullable(stored.get(key));
         }

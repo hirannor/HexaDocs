@@ -3,6 +3,8 @@ package io.github.hirannor.hexadocs.adapter.web.rest;
 import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
 import io.github.hirannor.hexadocs.domain.document.UnsupportedDocumentMediaType;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptNotFound;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptReviewConflict;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -25,9 +27,14 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
 
     static final String UNEXPECTED_ERROR_DETAIL = "An unexpected error occurred";
 
-    @ExceptionHandler({KnowledgeBaseNotFound.class, ConversationNotFound.class})
+    @ExceptionHandler({KnowledgeBaseNotFound.class, ConversationNotFound.class, ReceiptNotFound.class})
     ProblemDetail handleNotFound(final RuntimeException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(ReceiptReviewConflict.class)
+    ProblemDetail handleConflict(final ReceiptReviewConflict exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
     }
 
     @ExceptionHandler(UnsupportedDocumentMediaType.class)

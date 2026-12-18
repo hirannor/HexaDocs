@@ -22,6 +22,15 @@ public interface ProductMappingRepository {
     boolean saveIfAbsent(final ProductMapping mapping);
 
     /**
+     * Stores the mapping, or, if a mapping with its key already exists, replaces that mapping's product and category
+     * with the new ones (a person's correction wins). The stored mapping keeps its identity. A mapping with the same
+     * key being stored by a concurrent transaction is waited for.
+     *
+     * @param mapping the mapping to store
+     */
+    void saveOrReplace(final ProductMapping mapping);
+
+    /**
      * Finds the mapping with exactly this key. A key at a merchant does not find the mapping for any merchant.
      *
      * @param key the key to look up

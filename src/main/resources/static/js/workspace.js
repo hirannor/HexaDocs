@@ -1,6 +1,7 @@
 import {validation} from './validation.js';
 import {api} from './api.js';
 import {connectChat} from './chat-client.js';
+import {initReceiptReview} from './receipt-review.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -466,6 +467,7 @@ $('question').onkeydown = event => {
         $('composer').requestSubmit();
     }
 };
+initReceiptReview(() => state.kb?.id);
 layout();
 empty();
 controls();

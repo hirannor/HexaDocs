@@ -29,6 +29,43 @@ public interface ReceiptRepository {
     Optional<Receipt> findByDocumentId(final DocumentId documentId);
 
     /**
+     * Finds a receipt with its line items, adjustments, taxes and validation findings in their stored order. Reads
+     * without a lock.
+     *
+     * @param receiptId the identifier of the receipt
+     * @return the receipt, or empty if there is none
+     */
+    Optional<Receipt> findById(final ReceiptId receiptId);
+
+    /**
+     * Finds a receipt like {@link #findById(ReceiptId)} and locks its row until the caller's transaction ends, so a
+     * review that changes the receipt does not interleave with another one. Needs a transaction.
+     *
+     * @param receiptId the identifier of the receipt
+     * @return the receipt, or empty if there is none
+     */
+    Optional<Receipt> findByIdForUpdate(final ReceiptId receiptId);
+
+    /**
+     * Finds the receipts that match every criterion of the filter, with their line items, adjustments, taxes and
+     * validation findings. Reads without a lock.
+     *
+     * @param filter the criteria; a {@code null} criterion matches any value
+     * @return the receipts, latest stored first, empty if there are none
+     */
+    List<Receipt> findAll(final ReceiptFilter filter);
+
+    /**
+     * Stores the changes of a receipt that was stored before: its header values, status, duplicate reference, review
+     * time, line items and validation findings replace the stored ones. The identity, document, knowledge base and
+     * file fingerprint are not changed, and neither are its adjustments and taxes. Needs a transaction.
+     *
+     * @param receipt the receipt to update; it must have been stored
+     * @throws ReceiptNotFound if no receipt with its identifier is stored
+     */
+    void update(final Receipt receipt);
+
+    /**
      * Finds the stored receipts of a knowledge base that a new receipt could duplicate: those extracted from a file
      * with the same content fingerprint, and those with the same purchase date. Each comes with its line items,
      * adjustments and taxes. Reads without a lock: a caller that must not miss a receipt being stored concurrently

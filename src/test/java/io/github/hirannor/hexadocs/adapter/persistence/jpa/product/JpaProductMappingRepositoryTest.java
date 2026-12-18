@@ -48,6 +48,20 @@ class JpaProductMappingRepositoryTest {
     }
 
     @Test
+    void saveOrReplaceUpsertsTheNormalizedKeyWithTheNewProductAndCategory() {
+        final ProductMapping mapping = mapping(ProductMappingKey.of("TEJ 1L", "SHOP"), "Milk");
+
+        repository.saveOrReplace(mapping);
+        repository.saveOrReplace(mapping(ProductMappingKey.forAnyMerchant("TEJ 1L"), "Milk"));
+
+        verify(mappings).upsert(eq(mapping.id().asText()), eq("tej 1l"), eq("shop"), eq("Milk"), eq("FOOD"),
+                any(Instant.class));
+        verify(mappings).upsert(anyString(), eq("tej 1l"), isNull(), eq("Milk"), eq("FOOD"), any(Instant.class));
+        verify(mappings, never()).insertIfAbsent(anyString(), anyString(), any(), anyString(), anyString(),
+                any(Instant.class));
+    }
+
+    @Test
     void mappingForAnyMerchantIsInsertedWithoutAMerchant() {
         repository.saveIfAbsent(mapping(ProductMappingKey.forAnyMerchant("MILK"), "Milk"));
 

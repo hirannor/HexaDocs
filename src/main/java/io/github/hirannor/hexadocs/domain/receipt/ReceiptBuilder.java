@@ -4,6 +4,7 @@ import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Currency;
@@ -26,6 +27,7 @@ public class ReceiptBuilder {
     private List<ReceiptValidationFinding> validationFindings = List.of();
     private ReceiptDuplicateStatus duplicateStatus = ReceiptDuplicateStatus.PENDING;
     private ReceiptId duplicateOf;
+    private Instant reviewedAt;
 
     public ReceiptBuilder id(final ReceiptId id) {
         this.id = id;
@@ -107,9 +109,14 @@ public class ReceiptBuilder {
         return this;
     }
 
+    public ReceiptBuilder reviewedAt(final Instant reviewedAt) {
+        this.reviewedAt = reviewedAt;
+        return this;
+    }
+
     public Receipt create() {
         return new Receipt(id, documentId, knowledgeBaseId, contentFingerprint, merchantName, purchaseDate,
                 purchaseTime, currency, lineItems, adjustments, taxes, total, validationStatus, validationFindings,
-                duplicateStatus, duplicateOf);
+                duplicateStatus, duplicateOf, reviewedAt);
     }
 }

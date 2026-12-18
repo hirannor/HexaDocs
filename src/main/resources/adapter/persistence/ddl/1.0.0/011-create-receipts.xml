@@ -56,6 +56,10 @@
             <!-- The earlier receipt a SUSPECTED or CONFIRMED duplicate repeats, NULL otherwise -->
             <column name="DUPLICATE_OF_RECEIPT_ID" type="VARCHAR(64)"/>
 
+            <!-- When a person last reviewed the receipt (a correction, a category change or a duplicate decision),
+                 NULL if nobody has -->
+            <column name="REVIEWED_AT" type="TIMESTAMP"/>
+
             <column name="CREATED_AT" type="TIMESTAMP">
                 <constraints nullable="false"/>
             </column>

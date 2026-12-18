@@ -12,6 +12,7 @@
   <a class="brand" href="/">⬡ Hexa<span>Docs</span></a>
   <span class="workspace-label"> / Workspace</span>
   <span id="connection" role="status" class="connection">Connecting…</span>
+  <button class="secondary" id="receiptsOpen">Receipts</button>
   <button class="secondary" id="docsToggle" aria-controls="documents" aria-expanded="true">Documents</button>
 </header>
 <div class="workspace" id="workspace">
@@ -61,6 +62,39 @@
 </div>
 <dialog id="createDialog" aria-labelledby="dialogTitle">
   <form id="createForm"><h2 id="dialogTitle"></h2><p id="dialogDescription" class="muted"></p><label for="createName">Name</label><input id="createName" required autocomplete="off"><p id="dialogError" role="alert" class="error"></p><div class="actions"><button type="button" class="secondary" id="cancel">Cancel</button><button class="primary" id="create">Create</button></div></form>
+</dialog>
+<dialog id="receiptDialog" aria-labelledby="receiptTitle">
+  <div class="receipt-head"><h2 id="receiptTitle">Review receipts</h2><button type="button" class="secondary" id="receiptClose">Close</button></div>
+  <div class="receipt-filters">
+    <div><label for="receiptValidation">Validation</label><select id="receiptValidation"><option value="">All</option><option value="NEEDS_REVIEW" selected>Needs review</option><option value="VALID">Valid</option><option value="PENDING">Pending</option></select></div>
+    <div><label for="receiptDuplicate">Duplicate</label><select id="receiptDuplicate"><option value="">All</option><option value="SUSPECTED">Suspected</option><option value="CONFIRMED">Confirmed</option><option value="UNIQUE">Unique</option><option value="PENDING">Pending</option></select></div>
+    <label class="check" for="receiptActiveOnly"><input type="checkbox" id="receiptActiveOnly" checked>Active collection only</label>
+    <button type="button" class="secondary" id="receiptRefresh">Refresh</button>
+  </div>
+  <p id="receiptStatus" class="muted" role="status"></p>
+  <div class="receipt-layout">
+    <div id="receiptList" aria-label="Receipts"></div>
+    <form id="receiptForm" hidden>
+      <p id="receiptMeta" class="muted small"></p>
+      <ul id="receiptFindings"></ul>
+      <div class="receipt-header">
+        <div><label for="receiptMerchant">Merchant</label><input id="receiptMerchant" autocomplete="off"></div>
+        <div><label for="receiptDate">Date</label><input id="receiptDate" type="date"></div>
+        <div><label for="receiptTime">Time</label><input id="receiptTime" placeholder="HH:mm" autocomplete="off"></div>
+        <div><label for="receiptCurrency">Currency</label><input id="receiptCurrency" maxlength="3" placeholder="EUR" autocomplete="off"></div>
+        <div><label for="receiptTotal">Total</label><input id="receiptTotal" inputmode="decimal" autocomplete="off"></div>
+      </div>
+      <table class="receipt-table"><thead><tr><th>#</th><th>Description</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Line total</th><th>Category</th><th></th></tr></thead><tbody id="receiptItems"></tbody></table>
+      <p id="receiptExtras" class="muted small"></p>
+      <p id="receiptDirtyHint" class="muted small" hidden>Save your corrections before changing a category or deciding a duplicate.</p>
+      <div class="actions">
+        <button type="button" class="secondary" id="receiptAddLine">Add line</button>
+        <button type="button" class="secondary" id="receiptDismiss" hidden>Not a duplicate</button>
+        <button type="button" class="secondary" id="receiptConfirm" hidden>Confirm duplicate</button>
+        <button class="primary" id="receiptSave">Save corrections</button>
+      </div>
+    </form>
+  </div>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
 <script type="module" src="../static/js/workspace.js" th:src="@{/js/workspace.js}"></script>

@@ -3,6 +3,8 @@ package io.github.hirannor.hexadocs.adapter.web.rest;
 import io.github.hirannor.hexadocs.domain.conversation.ConversationNotFound;
 import io.github.hirannor.hexadocs.domain.document.UnsupportedDocumentMediaType;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseNotFound;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptNotFound;
+import io.github.hirannor.hexadocs.domain.receipt.ReceiptReviewConflict;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -27,6 +29,18 @@ class RestExceptionHandlerTest {
     @Test
     void mapsConversationNotFoundTo404() {
         assertProblem(handler.handleNotFound(new ConversationNotFound("missing")), HttpStatus.NOT_FOUND, "missing");
+    }
+
+    @Test
+    void mapsReceiptNotFoundTo404() {
+        assertProblem(handler.handleNotFound(new ReceiptNotFound("Receipt not found: x")), HttpStatus.NOT_FOUND,
+                "Receipt not found: x");
+    }
+
+    @Test
+    void mapsReceiptReviewConflictTo409() {
+        assertProblem(handler.handleConflict(new ReceiptReviewConflict("Receipt x is not a suspected duplicate")),
+                HttpStatus.CONFLICT, "Receipt x is not a suspected duplicate");
     }
 
     @Test

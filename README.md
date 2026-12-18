@@ -29,6 +29,7 @@ HexaDocs turns your documents into knowledge bases you can talk to. Upload PDFs,
 - Structured receipt extraction: merchant, date, line items, discounts, taxes and total copied into relational tables, never calculated by the model
 - Deterministic receipt validation: required fields, plausible date and reconciliation of line totals, adjustments, taxes and total, stored as `VALID` or `NEEDS_REVIEW` with findings
 - Deterministic duplicate receipt detection within a knowledge base: an identical file is a `CONFIRMED` duplicate, a different file with matching receipt data a `SUSPECTED` one; both keep their document and refer to the original, and a `CONFIRMED` duplicate is not indexed again for chat
+- Manual review of receipts in the workspace: list receipts that need review or are suspected duplicates, correct the extracted data (validation re-runs), change a line item's category (it updates the reusable mapping) and confirm or dismiss suspected duplicates ([details](docs/INGESTION.md#receipt-review-and-correction))
 - Product normalization and categorization of receipt items: a generic product name and a category from a fixed reference set, resolved from reusable mappings first and by the chat model only for unknown printed names, whose results become new mappings
 - NLP sentence chunking, embeddings with Ollama or OpenAI, pgvector and optional BM25 indexing
 - Live upload progress per document
@@ -151,6 +152,7 @@ The first start builds the application image and downloads the configured Ollama
 4. Wait until each document shows "Ready to ask about".
 5. Create a conversation.
 6. Ask questions, for example "What are the main topics covered in this document?", "Summarize the entire document." or a follow-up such as "Can you explain that in more detail?"
+7. For receipts, open **Receipts** to review the ones validation flagged or duplicate detection suspects, and correct their data.
 
 ## Documentation
 
@@ -175,14 +177,14 @@ HexaDocs is under active development and not released yet. Only implemented capa
 |---|---|
 | 1 – Multi-format document ingestion | Done |
 | 2 – Intelligent document classification | Done (support for further document types planned) |
-| 3 – Structured document intelligence | Partly done: receipt extraction, storage, validation, duplicate detection, product normalization, categorization and reusable mappings are implemented; manual review is planned |
+| 3 – Structured document intelligence | Done for receipts: extraction, storage, validation, duplicate detection, product normalization, categorization, reusable mappings and manual review (support for further document types planned) |
 | 4 – Structured analytics | Planned |
 | 5 – AI tool calling and MCP integration | Planned |
 | 6 – Automated reporting and workflows | Planned |
 
 ## Limitations
 
-- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted, and a wrong AI product mapping is reused until it is corrected in SQL ([details](docs/INGESTION.md#limitations)).
+- **Ingestion:** PDF, JPEG and PNG only. OCR quality depends on the image and the language data; blur, perspective distortion and complex layouts are recognized poorly. Classification knows only `GENERAL` and `RECEIPT`, and receipt validation checks that figures agree with each other, not that they are right, a re-photographed receipt is recognized as a suspected duplicate only if the same values are extracted, and a wrong AI product mapping is reused until its category is corrected in the receipt review ([details](docs/INGESTION.md#limitations)).
 - **Answers:** AI-generated answers may be incomplete or inaccurate, and retrieval quality depends on extraction, chunking and embeddings ([details](docs/RETRIEVAL-AND-CHAT.md#limitations)).
 - **Models:** large local models need significant RAM or GPU memory; cloud providers need network access and may incur costs. Changing the embedding model requires re-indexing ([details](docs/CONFIGURATION.md#openai-chat-and-embeddings)).
 - **Operations:** events are delivered at least once, dead-lettered messages are replayed manually, stall recovery cannot tell a slow stage from a lost event, and the broker is a single node ([details](docs/EVENT-DELIVERY.md#limitations)).
