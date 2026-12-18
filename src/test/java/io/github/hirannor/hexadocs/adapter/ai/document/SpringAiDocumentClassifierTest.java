@@ -42,7 +42,7 @@ class SpringAiDocumentClassifierTest {
 
         final SpringAiConfigurationProperties properties = new SpringAiConfigurationProperties("spring-ai", null,
                 null, null, new SpringAiConfigurationProperties.DocumentClassifierProperties("classifier-model", 0.0,
-                8, MAX_INPUT_CHARACTERS), null);
+                8, MAX_INPUT_CHARACTERS), null, null);
 
         classifier = new SpringAiDocumentClassifier(chatClient, new ClasspathPromptProvider(), properties);
     }

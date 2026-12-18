@@ -58,6 +58,8 @@ public class SpringAiConfiguration {
                     properties.documentClassifier().model(), properties.documentClassifier().maxInputCharacters());
             LOGGER.info("Receipt extractor: provider={}, model={}, maxInputCharacters={}", chatProvider,
                     properties.receiptExtractor().model(), properties.receiptExtractor().maxInputCharacters());
+            LOGGER.info("Product normalizer: provider={}, model={}, maxTokens={}", chatProvider,
+                    properties.productNormalizer().model(), properties.productNormalizer().maxTokens());
             LOGGER.info("Embedding: provider={}, model={}, dimensions={}, implementation={}", embeddingProvider,
                     effectiveEmbeddingModel(environment, embeddingProvider),
                     embeddingDimensions, embeddingModel.getClass().getSimpleName());

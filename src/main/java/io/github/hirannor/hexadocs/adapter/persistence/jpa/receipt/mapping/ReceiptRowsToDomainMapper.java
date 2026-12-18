@@ -1,9 +1,12 @@
 package io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping;
 
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.ReceiptEntity;
+import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.ReceiptLineItemEntity;
 import io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.ReceiptRows;
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.product.NormalizedProduct;
+import io.github.hirannor.hexadocs.domain.product.ProductCategoryCode;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
 import io.github.hirannor.hexadocs.domain.receipt.ReceiptAdjustment;
@@ -42,8 +45,8 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
                 .purchaseTime(entity.getPurchaseTime())
                 .currency(Optional.ofNullable(entity.getCurrencyCode()).map(Currency::getInstance).orElse(null))
                 .lineItems(rows.lineItems().stream().map(item -> ReceiptLineItem.of(item.getDescription(),
-                        item.getQuantity(), item.getUnitPrice(), item.getDiscountAmount(), item.getLineTotal()))
-                        .toList())
+                        item.getQuantity(), item.getUnitPrice(), item.getDiscountAmount(), item.getLineTotal(),
+                        productOf(item))).toList())
                 .adjustments(rows.adjustments().stream()
                         .map(adjustment -> ReceiptAdjustment.of(adjustment.getDescription(), adjustment.getAmount()))
                         .toList())
@@ -58,5 +61,16 @@ public class ReceiptRowsToDomainMapper implements Function<ReceiptRows, Receipt>
                 .duplicateStatus(mapDuplicateStatus.apply(entity.getDuplicateStatus()))
                 .duplicateOf(Optional.ofNullable(entity.getDuplicateOfReceiptId()).map(ReceiptId::from).orElse(null))
                 .create();
+    }
+
+    /**
+     * The item's normalized product, or {@code null} for an item stored without one.
+     */
+    private static NormalizedProduct productOf(final ReceiptLineItemEntity item) {
+        if (item.getProductName() == null && item.getCategoryCode() == null) {
+            return null;
+        }
+
+        return NormalizedProduct.of(item.getProductName(), ProductCategoryCode.of(item.getCategoryCode()));
     }
 }

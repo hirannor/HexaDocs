@@ -2,6 +2,8 @@ package io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.product.NormalizedProduct;
+import io.github.hirannor.hexadocs.domain.product.ProductCategoryCode;
 import io.github.hirannor.hexadocs.domain.receipt.ContentFingerprint;
 import io.github.hirannor.hexadocs.domain.receipt.CreateReceipt;
 import io.github.hirannor.hexadocs.domain.receipt.Receipt;
@@ -233,6 +235,46 @@ class JpaReceiptRepositoryTest {
         assertThat(loaded.adjustments()).isEqualTo(original.adjustments());
         assertThat(loaded.taxes()).isEqualTo(original.taxes());
         assertThat(loaded.total()).isEqualTo(original.total());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void normalizedProductsAreWrittenWithTheLineItemsAndMappedBack() {
+        final Receipt original = receipt();
+        original.normalizeProducts(item -> item.description().equals("MILK")
+                ? NormalizedProduct.of("Milk", ProductCategoryCode.of("FOOD"))
+                : NormalizedProduct.of("Bread", ProductCategoryCode.of("FOOD")));
+
+        repository.save(original);
+
+        final ArgumentCaptor<Iterable<ReceiptLineItemEntity>> items = ArgumentCaptor.forClass(Iterable.class);
+        verify(lineItems).saveAll(items.capture());
+        assertThat(items.getValue()).extracting(ReceiptLineItemEntity::getDescription,
+                        ReceiptLineItemEntity::getProductName, ReceiptLineItemEntity::getCategoryCode)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("MILK", "Milk", "FOOD"),
+                        org.assertj.core.groups.Tuple.tuple("BREAD", "Bread", "FOOD"));
+
+        arrangeStored(original, (List<ReceiptLineItemEntity>) items.getValue());
+
+        assertThat(repository.findByDocumentId(documentId).orElseThrow().lineItems())
+                .isEqualTo(original.lineItems());
+    }
+
+    @Test
+    void lineItemsStoredWithoutAProductAreReadAsNotNormalized() {
+        final Receipt original = receipt();
+        arrangeStored(original, new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping
+                .ReceiptToLineItemEntitiesMapper().apply(original));
+
+        assertThat(repository.findByDocumentId(documentId).orElseThrow().lineItems())
+                .noneMatch(ReceiptLineItem::normalized);
+    }
+
+    private void arrangeStored(final Receipt receipt, final List<ReceiptLineItemEntity> items) {
+        when(receipts.findByDocumentId(documentId.asText())).thenReturn(Optional.of(
+                new io.github.hirannor.hexadocs.adapter.persistence.jpa.receipt.mapping.ReceiptToEntityMapper()
+                        .apply(receipt)));
+        when(lineItems.findAllByReceiptIdOrderByLineNumberAsc(receipt.id().asText())).thenReturn(items);
     }
 
     @Test

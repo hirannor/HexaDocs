@@ -9,7 +9,7 @@ paths:
 
 # AI, retrieval, chunking and extraction adapters
 
-- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ReceiptExtractor`, `ChatPromptFactory` and `PromptProvider`.
+- Spring AI types stay in `adapter/ai`. The application only sees `LlmClient`, `KnowledgeStore`, `DocumentContentReader`, `ConversationMemory`, `QueryRewriter`, `DocumentClassifier`, `ReceiptExtractor`, `ProductNormalizer`, `ChatPromptFactory` and `PromptProvider`.
 - `adapter/ai` is split by the application context a class serves: `chat`, `prompt`, `retrieval`, `document`, `receipt` and `vectorstore` (table in `docs/ARCHITECTURE.md`). `SpringAiConfiguration` and `SpringAiConfigurationProperties` stay in the root, and the configuration's scan covers the subpackages. Put a new class in the package of the context it serves. Classes stay package-private, except where another package (or a test) must construct them (`ClasspathPromptProvider`).
 - Adding a prompt:
   1. Add a `.txt` file under `prompts/chat/`.
@@ -31,6 +31,9 @@ paths:
   - Same wiring as the classifier: picked up by `SpringAiConfiguration`, settings `adapter.ai.receipt-extractor.*` (`RECEIPT_EXTRACTOR_*`), prompts in `prompts/receipt-extractor/` (`PromptType.RECEIPT_EXTRACTOR_*`). The user prompt has two `%s`: the receipt text, then the JSON format from `BeanOutputConverter`.
   - The model only copies printed values and never calculates (financial calculations belong in SQL). Parse strictly into `ExtractedReceipt`: invalid JSON, dates, times, currency codes or incomplete entries throw, and a text over `max-input-characters` fails instead of being cut. Never catch model-call failures in the adapter.
   - Verify prompt changes with the receipt samples (`samples/receipt_*.png`, plus a synthetic receipt with items, an item discount, a receipt discount and VAT) and read-only SQL against the receipt tables.
+- Product normalization (`SpringAiProductNormalizer`, port `application/receipt/port/normalization/ProductNormalizer`):
+  - Same wiring: settings `adapter.ai.product-normalizer.*` (`PRODUCT_NORMALIZER_*`), prompts in `prompts/product-normalizer/` (`PromptType.PRODUCT_NORMALIZER_*`). The user prompt has four `%s`: merchant, categories, numbered printed names, JSON format.
+  - Called only for printed names without a stored mapping (`ReceiptProductResolver`). Parse strictly: a missing, repeated or unexpected entry number, a different echoed name or a blank product name throws. A category outside the given set is returned as `null`, never guessed; the application files it under `OTHER` without a mapping. Never catch model-call failures in the adapter.
 - Some constants define behaviour: `NlpTextChunker` (250/40 tokens), `HybridPdfTextExtractor` (50 alphanumeric characters, 2% replacement ratio, 300 DPI), `DefaultContextBuilder` (8,000 characters) and `DocumentVectorIndexer` (batch size 20). Changing them affects retrieval quality. Re-index and run the full R01–R07 regression in `docs/RAG-EVALUATION.md` afterwards. Changes in these adapters and prompts are on the ingestion, retrieval or answer path, so they meet the full-regression criterion in `CLAUDE.md` → Verification.
 - Text extraction by media type:
   - Each `TextExtractor` declares its media types (`mediaTypes()`), and `TextExtractorSelection` picks the extractor from the document's recorded media type. `HybridPdfTextExtractor` (`application/pdf`) and `OcrImageTextExtractor` (`image/jpeg`, `image/png`) exist today.

@@ -2,6 +2,8 @@ package io.github.hirannor.hexadocs.domain.receipt;
 
 import io.github.hirannor.hexadocs.domain.document.DocumentId;
 import io.github.hirannor.hexadocs.domain.knowledgebase.KnowledgeBaseId;
+import io.github.hirannor.hexadocs.domain.product.NormalizedProduct;
+import io.github.hirannor.hexadocs.domain.product.ProductCategoryCode;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -20,6 +22,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ReceiptTest {
 
     private static final ContentFingerprint FINGERPRINT = ContentFingerprint.of(new byte[]{1, 2, 3});
+    private static final ProductCategoryCode FOOD = ProductCategoryCode.of("FOOD");
+    private static final ProductCategoryCode HOUSEHOLD = ProductCategoryCode.of("HOUSEHOLD");
 
     private final DocumentId documentId = DocumentId.generate();
     private final KnowledgeBaseId knowledgeBaseId = KnowledgeBaseId.generate();
@@ -80,6 +84,66 @@ class ReceiptTest {
         lineItems.clear();
 
         assertThat(receipt.lineItems()).hasSize(1);
+    }
+
+    @Test
+    void newReceiptHasNoNormalizedProducts() {
+        final Receipt receipt = receipt(List.of(ReceiptLineItem.of("MILK", null, null, null, BigDecimal.ONE)), null);
+
+        assertThat(receipt.lineItems()).extracting(ReceiptLineItem::product).containsExactly((NormalizedProduct) null);
+    }
+
+    @Test
+    void normalizeProductsGivesEveryLineItemItsProductAndKeepsThePrintedValues() {
+        final Receipt receipt = receipt(List.of(
+                ReceiptLineItem.of("TEJ 2,8% 1L", new BigDecimal("2"), new BigDecimal("1.25"), new BigDecimal("-0.10"),
+                        new BigDecimal("2.40")),
+                ReceiptLineItem.of("JAR MOSOGATO", null, null, null, new BigDecimal("3.00"))),
+                new BigDecimal("5.40"));
+        receipt.validate(new ReceiptValidator(new BigDecimal("0.01"),
+                Clock.fixed(Instant.parse("2026-12-18T00:00:00Z"), ZoneOffset.UTC)));
+        final ReceiptValidationStatus validated = receipt.validationStatus();
+
+        receipt.normalizeProducts(item -> item.description().startsWith("TEJ")
+                ? NormalizedProduct.of("Milk", FOOD) : NormalizedProduct.of("Dish soap", HOUSEHOLD));
+
+        assertThat(receipt.lineItems()).containsExactly(
+                ReceiptLineItem.of("TEJ 2,8% 1L", new BigDecimal("2"), new BigDecimal("1.25"),
+                        new BigDecimal("-0.10"), new BigDecimal("2.40"), NormalizedProduct.of("Milk", FOOD)),
+                ReceiptLineItem.of("JAR MOSOGATO", null, null, null, new BigDecimal("3.00"),
+                        NormalizedProduct.of("Dish soap", HOUSEHOLD)));
+        assertThat(receipt.total()).isEqualTo(new BigDecimal("5.40"));
+        assertThat(receipt.validationStatus()).isEqualTo(validated);
+    }
+
+    @Test
+    void normalizeProductsWithoutAProductForEveryItemIsRejectedAndChangesNothing() {
+        final Receipt receipt = receipt(List.of(ReceiptLineItem.of("MILK", null, null, null, BigDecimal.ONE),
+                ReceiptLineItem.of("BREAD", null, null, null, BigDecimal.ONE)), null);
+
+        assertThatThrownBy(() -> receipt.normalizeProducts(item -> item.description().equals("MILK")
+                ? NormalizedProduct.of("Milk", FOOD) : null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("No normalized product for receipt line item: BREAD");
+        assertThat(receipt.lineItems()).noneMatch(ReceiptLineItem::normalized);
+    }
+
+    @Test
+    void storedReceiptHasEitherEveryOrNoLineItemNormalized() {
+        final ReceiptLineItem normalized = ReceiptLineItem.of("MILK", null, null, null, BigDecimal.ONE,
+                NormalizedProduct.of("Milk", FOOD));
+        final ReceiptLineItem notNormalized = ReceiptLineItem.of("BREAD", null, null, null, BigDecimal.ONE);
+
+        assertThat(receipt(List.of(normalized), null).lineItems()).allMatch(ReceiptLineItem::normalized);
+        assertThatThrownBy(() -> receipt(List.of(normalized, notNormalized), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Either every line item of a receipt is normalized or none is");
+    }
+
+    @Test
+    void normalizedProductNeedsANameAndACategory() {
+        assertThatThrownBy(() -> NormalizedProduct.of(" ", FOOD)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> NormalizedProduct.of("Milk", null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test

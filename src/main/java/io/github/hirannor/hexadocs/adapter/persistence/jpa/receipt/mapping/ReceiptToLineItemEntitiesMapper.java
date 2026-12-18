@@ -31,6 +31,11 @@ public class ReceiptToLineItemEntitiesMapper implements Function<Receipt, List<R
             entity.setDiscountAmount(lineItem.discount());
             entity.setLineTotal(lineItem.lineTotal());
 
+            if (lineItem.normalized()) {
+                entity.setProductName(lineItem.product().name());
+                entity.setCategoryCode(lineItem.product().category().value());
+            }
+
             return entity;
         }).toList();
     }

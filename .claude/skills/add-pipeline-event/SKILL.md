@@ -43,7 +43,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
    - **Dead-lettering:** a handler exception that escapes (anything but the stage service's own `XFailed` path) is retried by the listener (`messaging.rabbit.retry.max-attempts`). Then `DeadLetteringMessageRecoverer` rejects the message, and the broker moves it to `messages.dlq` with its headers. Its job stalls until stall recovery re-drives it. Don't swallow exceptions to avoid dead-lettering, and don't requeue in a loop.
    - **Progress:** a stage's success must change the job, with `updatedAt` set by the domain transition, in the same transaction as the stage's success event. Otherwise stall recovery sees no progress and re-drives the stage, or fails the job, while it is healthy.
    - **Stage for recovery:** if the new stage gets its own progress flag, extend `IngestionStage`, `IngestionJob.currentStage()` and the re-drive `switch` in `StalledIngestionJobRecoveryService`. The re-drive publishes the stage's existing input event again, built from the job alone, so keep stage events free of data the job doesn't hold (`DocumentClassified` carries no document type for this reason). The stage after it is then re-driven with the new stage's success event (`VECTOR_INDEXING` → `DocumentClassified`). Add no new recovery events.
-   - **New progress columns** go into the table's original changeset (pre-release policy), initialized by the domain without a database default. Existing local databases need the approved reconciliation, recorded in `docs/DEVELOPMENT.md` ("Schema changes before the first release").
+   - **New progress columns** go into the table's original changeset (pre-release policy), initialized by the domain without a database default. Existing local databases need the approved reconciliation (SQL in the PR, not in the docs).
    - **Locking:** job state changes load the job with `IngestionJobRepository.findByIdForUpdate` (row lock), never with `findById`, so a concurrent recovery (which claims with `FOR UPDATE SKIP LOCKED`) cannot be overwritten and terminal states stay terminal.
    - **Duration:** a stage that can run longer than `INGESTION_STALL_THRESHOLD`, including its time waiting in the queue, gets re-driven while healthy. That repeats the expensive work, and after `INGESTION_RECOVERY_MAX_ATTEMPTS` re-drives the job is failed prematurely. Document the expected duration, and raise the threshold if needed.
 7. **Branching by type** (ROADMAP: media type → extraction, document type → processing):
@@ -53,7 +53,7 @@ These steps are the current default. If one doesn't fit, deviate deliberately an
 8. **Document** (same change, see `CLAUDE.md` → Documentation):
    - `docs/INGESTION.md`: the pipeline workflow and event chain, and the progress-state table if the UI shows a new state.
    - `docs/EVENT-DELIVERY.md`: the routing table (must list exactly the classes in `OUTBOX_ROUTED`), the transaction-boundaries table, and the recovery stage table if `IngestionStage` changes.
-   - New settings in `docs/CONFIGURATION.md`; a moved event package in `docs/DEVELOPMENT.md`.
+   - New settings in `docs/CONFIGURATION.md`; a moved event package as a merge risk in the PR.
    - The stage's limitations (duration, failure modes) in the owning document's "Limitations", and the README features or status table if the stage adds a capability.
    - Commit the documentation with the stage, and run the documentation check from `CLAUDE.md` → Verification in step 9.
 9. **Verify.**
