@@ -25,6 +25,16 @@ public interface KnowledgeBaseRepository {
     Optional<KnowledgeBase> findById(final KnowledgeBaseId id);
 
     /**
+     * Finds a knowledge base by its identifier and locks its row until the surrounding transaction ends, waiting for
+     * a lock held by another transaction. Serializes work that must see everything committed in the knowledge base
+     * before it, such as receipt duplicate detection. Must be called inside a transaction.
+     *
+     * @param id the knowledge base's identifier
+     * @return the locked knowledge base, or empty if it does not exist
+     */
+    Optional<KnowledgeBase> findByIdForUpdate(final KnowledgeBaseId id);
+
+    /**
      * Finds all knowledge bases.
      *
      * @return all knowledge bases, empty if there are none
